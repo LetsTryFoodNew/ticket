@@ -2,14 +2,24 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import get_db
-from app.schemas import EventOut, HealthOut, OrderCreate, OrderCreatedOut, OrderView, UtrIn
+from app.schemas import (
+    EventOut,
+    FindTicketIn,
+    FoundTicketsOut,
+    HealthOut,
+    OrderCreate,
+    OrderCreatedOut,
+    OrderView,
+    UtrIn,
+)
 from app.security import ticket_qr_text
+from app.services import lookup
 from app.services import mailer
 from app.services import orders as orders_service
 from app.services import qr
@@ -97,3 +107,34 @@ def download_ticket(
         media_type="image/png",
         headers={"Content-Disposition": f'attachment; filename="ticket-{ticket.id}.png"'},
     )
+
+
+@router.post("/find-ticket", response_model=FoundTicketsOut)
+def find_ticket(
+    data: FindTicketIn,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> FoundTicketsOut:
+    """Buyer looks up their own ticket with their phone number and name.
+
+    Deliberately gives the same answer for "no such booking" and "the name
+    does not match", so this cannot be used to find out who booked.
+    """
+    caller = request.client.host if request.client else "unknown"
+    if lookup.too_many_tries(caller):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many tries. Wait 15 minutes, or ask at the gate.",
+        )
+
+    orders_service.expire_stale_orders(db)
+    found = lookup.find_orders(db, data.phone, data.name)
+    if not found:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=(
+                "No ticket found for that phone number and name. Use the name exactly as "
+                f"you gave it when booking. Still stuck? Contact {settings.support_contact}."
+            ),
+        )
+    return FoundTicketsOut(orders=[orders_service.order_view(order) for order in found])

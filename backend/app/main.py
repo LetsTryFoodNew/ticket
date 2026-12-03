@@ -80,7 +80,7 @@ async def validation_error_handler(_request: Request, exc: RequestValidationErro
 # Only the frontend may call this API from a browser.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[settings.frontend_url],
+    allow_origins=settings.allowed_origins,
     allow_credentials=False,
     allow_methods=["GET", "POST"],
     allow_headers=["Authorization", "Content-Type"],

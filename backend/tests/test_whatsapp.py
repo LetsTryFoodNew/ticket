@@ -29,11 +29,36 @@ def whatsapp_on(monkeypatch: pytest.MonkeyPatch):
     return settings
 
 
-def fake_meta(monkeypatch: pytest.MonkeyPatch, *, fail_on: str | None = None) -> list[dict[str, Any]]:
+def fake_meta(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    fail_on: str | None = None,
+    message_status: str = "accepted",
+    blocked: bool = False,
+) -> list[dict[str, Any]]:
     """Catch the calls that would have gone to Meta. Returns the call log."""
     calls: list[dict[str, Any]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            calls.append({"step": "health", "url": str(request.url), "body": None})
+            entities = [{"entity_type": "PHONE_NUMBER", "can_send_message": "AVAILABLE"}]
+            if blocked:
+                entities.append(
+                    {
+                        "entity_type": "WABA",
+                        "can_send_message": "BLOCKED",
+                        "errors": [
+                            {
+                                "error_code": 141006,
+                                "error_description": "There is an error with the payment method.",
+                                "possible_solution": "Add a new payment method.",
+                            }
+                        ],
+                    }
+                )
+            return httpx.Response(200, json={"health_status": {"entities": entities}})
+
         step = "media" if request.url.path.endswith("/media") else "messages"
         body: Any
         if step == "media":
@@ -55,7 +80,9 @@ def fake_meta(monkeypatch: pytest.MonkeyPatch, *, fail_on: str | None = None) ->
             )
         if step == "media":
             return httpx.Response(200, json={"id": MEDIA_ID})
-        return httpx.Response(200, json={"messages": [{"id": MESSAGE_ID}]})
+        return httpx.Response(
+            200, json={"messages": [{"id": MESSAGE_ID, "message_status": message_status}]}
+        )
 
     real_client = httpx.Client
 
@@ -262,3 +289,41 @@ def test_send_ticket_returns_false_when_switched_off(client: TestClient, db: Ses
     ticket = db.execute(select(Ticket).where(Ticket.order_id == order_id)).scalar_one()
     assert whatsapp.send_ticket(db, order, ticket) is False
     assert calls == []
+
+
+# --------------------------------------------------------------------------
+# Meta says 200 but will not deliver
+# --------------------------------------------------------------------------
+
+
+def test_a_held_message_is_not_called_sent(
+    client: TestClient, db: Session, whatsapp_on, monkeypatch
+) -> None:
+    """Meta answers 200 for a message it quietly drops. The operator must know."""
+    fake_meta(monkeypatch, message_status="held_for_quality_assessment")
+    order_id = pending_order(client, quantity=1)
+    client.post(f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client))
+
+    row = db.execute(
+        select(Email).where(Email.kind == whatsapp.KIND_WHATSAPP_TICKET)
+    ).scalar_one()
+    assert row.status == "failed"
+    assert "held_for_quality_assessment" in row.error
+    assert "check_whatsapp" in row.error   # tells the operator what to run
+
+
+def test_health_check_reads_meta_s_blockers(whatsapp_on, monkeypatch) -> None:
+    fake_meta(monkeypatch, blocked=True)
+    with httpx.Client() as client:
+        healthy, problems = whatsapp.account_health(client)
+    assert healthy is False
+    assert len(problems) == 1
+    assert "141006" in problems[0] and "WABA" in problems[0]
+    assert "Add a new payment method." in problems[0]
+
+
+def test_health_check_passes_a_clean_account(whatsapp_on, monkeypatch) -> None:
+    fake_meta(monkeypatch, blocked=False)
+    with httpx.Client() as client:
+        healthy, problems = whatsapp.account_health(client)
+    assert healthy is True and problems == []

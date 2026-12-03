@@ -39,6 +39,15 @@ TEST_ENV = {
     "DATABASE_URL": f"sqlite:///{TEST_DB_PATH.as_posix()}",
     "TIMEZONE": "Asia/Kolkata",
     "TESTING": "true",
+    # WhatsApp must be OFF in tests whatever is in the developer's .env,
+    # or the test suite would send real messages with real credentials.
+    "WHATSAPP_PHONE_NUMBER_ID": "",
+    "WHATSAPP_ACCESS_TOKEN": "",
+    "WHATSAPP_TEMPLATE_NAME": "",
+    "WHATSAPP_TEMPLATE_LANG": "en",
+    "WHATSAPP_COUNTRY_CODE": "91",
+    "WHATSAPP_API_VERSION": "v23.0",
+    "WHATSAPP_API_BASE": "https://graph.facebook.com",
 }
 os.environ.update(TEST_ENV)
 

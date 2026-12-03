@@ -78,6 +78,20 @@ def main(argv: list[str]) -> int:
 
     try:
         with httpx.Client(timeout=whatsapp.TIMEOUT_SECONDS) as client:
+            print("Asking Meta whether your account may start conversations...")
+            healthy, problems = whatsapp.account_health(client)
+            if healthy:
+                print("  allowed.")
+            else:
+                print("  BLOCKED. Meta will take your messages and not deliver them:")
+                for problem in problems:
+                    print(f"    * {problem}")
+                print()
+                print("  Until this is fixed, a message only arrives if the person wrote to")
+                print(f"  your WhatsApp number in the last 24 hours. Sending anyway, so you")
+                print("  can see for yourself.")
+            print()
+
             print("Uploading the sample ticket picture...")
             media_id = whatsapp.upload_ticket_image(client, png, "ticket-test.png")
             print(f"  media id: {media_id}")
@@ -120,7 +134,7 @@ def main(argv: list[str]) -> int:
                         "caption": "Test from your ticket system. If you see this QR, tickets will reach your buyers.",
                     },
                 }
-            message_id = whatsapp.send_message(client, payload)
+            message_id, message_status = whatsapp.send_message(client, payload)
     except whatsapp.WhatsAppError as error:
         print(f"FAILED: {error}")
         code = _code_in(str(error))
@@ -132,7 +146,18 @@ def main(argv: list[str]) -> int:
         print("Check your internet connection and WHATSAPP_API_VERSION.")
         return 1
 
+    if message_status != "accepted":
+        print()
+        print(f"NOT DELIVERED. Meta took the message but held it (status: {message_status}).")
+        print("It will probably never arrive. Fix the problems listed above first.")
+        return 1
+
+    print()
     print(f"Sent (message id {message_id}). Look at WhatsApp on +{to_number}.")
+    if not healthy:
+        print()
+        print("Warning: your account is blocked for business-initiated messages, so this")
+        print("will only arrive if that person wrote to you in the last 24 hours.")
     return 0
 
 

@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { getStaff } from './auth.js'
 import { Loading } from './components/Spinner.jsx'
 import EventPage from './pages/buyer/EventPage.jsx'
+import FindTicketPage from './pages/buyer/FindTicketPage.jsx'
 import MyTicketPage from './pages/buyer/MyTicketPage.jsx'
 import PayPage from './pages/buyer/PayPage.jsx'
 import EmailsPage from './pages/ops/EmailsPage.jsx'
@@ -33,6 +34,7 @@ export default function App() {
       {/* buyer */}
       <Route path="/" element={<EventPage />} />
       <Route path="/pay/:orderId" element={<PayPage />} />
+      <Route path="/find" element={<FindTicketPage />} />
       <Route path="/ticket" element={<MyTicketPage />} />
       <Route path="/ticket/:orderId" element={<MyTicketPage />} />
 

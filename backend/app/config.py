@@ -71,11 +71,18 @@ class Settings(BaseSettings):
 
     # App
     frontend_url: str = "http://localhost:5173"
+    extra_origins: str = ""   # comma-separated, for a preview or second domain
     database_url: str = "sqlite:///./tickets.db"
     timezone: str = "Asia/Kolkata"
 
     # Set to True by the test suite so startup checks stay quiet.
     testing: bool = Field(default=False)
+
+    @property
+    def allowed_origins(self) -> list[str]:
+        """Every site allowed to call this API from a browser."""
+        found = [self.frontend_url] + [o.strip() for o in self.extra_origins.split(",")]
+        return [origin.rstrip("/") for origin in found if origin.strip()]
 
     @property
     def whatsapp_enabled(self) -> bool:

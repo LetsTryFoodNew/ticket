@@ -50,6 +50,37 @@ class TicketOut(BaseModel):
     qr_png: str        # data:image/png;base64,...
 
 
+class FindTicketIn(BaseModel):
+    """Body of POST /api/find-ticket.
+
+    The name is asked for as well as the phone number, so that knowing
+    somebody's mobile number alone is not enough to pull up their ticket.
+    """
+
+    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
+
+    phone: str
+    name: str = Field(min_length=2, max_length=60)
+
+    @field_validator("phone")
+    @classmethod
+    def clean_phone(cls, value: str) -> str:
+        digits = re.sub(r"\D", "", value)
+        for prefix in ("0091", "91", "0"):
+            if digits.startswith(prefix) and len(digits) > 10:
+                digits = digits[len(prefix):]
+                break
+        if not PHONE_RE.match(digits):
+            raise ValueError("Enter the 10-digit mobile number you booked with.")
+        return digits
+
+
+class FoundTicketsOut(BaseModel):
+    """Every ticket found for that phone number and name."""
+
+    orders: list["OrderView"]
+
+
 class OrderCreate(BaseModel):
     """Body of POST /api/orders.
 

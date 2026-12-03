@@ -1,0 +1,142 @@
+# Render blueprint: one API, one website, one database.
+#
+# How to use it:
+#   1. Push this repository to GitHub.
+#   2. Render dashboard -> New -> Blueprint -> pick the repository.
+#   3. Render reads this file and offers to create all three services.
+#   4. Fill in the values marked sync:false (it will ask you for each one).
+#
+# Everything marked generateValue:true is invented by Render and never
+# appears in this file, so no secret is ever committed.
+
+databases:
+  - name: ticket-db
+    databaseName: tickets
+    plan: free                 # free Postgres expires after 30 days - see DEPLOY.md
+    region: singapore          # closest to India
+
+services:
+  # ----------------------------------------------------------------------
+  # The API (FastAPI)
+  # ----------------------------------------------------------------------
+  - type: web
+    name: ticket-api
+    runtime: python
+    region: singapore
+    plan: free                 # free spins down after 15 min - switch to starter before the show
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+
+      - key: DATABASE_URL
+        fromDatabase:
+          name: ticket-db
+          property: connectionString
+
+      # --- secrets Render invents, so nobody has to pick them ---
+      - key: TICKET_SECRET
+        generateValue: true
+      - key: JWT_SECRET
+        generateValue: true
+
+      # --- the event ---
+      - key: EVENT_NAME
+        sync: false
+      - key: EVENT_DATE
+        sync: false            # e.g. 2026-12-20T19:00:00+05:30
+      - key: EVENT_VENUE
+        sync: false
+      - key: TICKET_PRICE
+        sync: false
+      - key: TOTAL_SEATS
+        sync: false
+      - key: MAX_TICKETS_PER_ORDER
+        value: "6"
+      - key: PAYMENT_WINDOW_MINUTES
+        value: "30"
+
+      # --- money ---
+      - key: UPI_ID
+        sync: false
+      - key: UPI_PAYEE_NAME
+        sync: false
+      - key: SUPPORT_CONTACT
+        sync: false
+
+      # --- staff logins (pick strong ones; these are the keys to the gate) ---
+      - key: ADMIN_USERNAME
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: GATE_USERNAME
+        sync: false
+      - key: GATE_PASSWORD
+        sync: false
+      - key: JWT_HOURS
+        value: "12"
+
+      # --- email ---
+      - key: EMAIL_MODE
+        value: smtp
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+
+      # --- WhatsApp (leave the first two blank to keep it off) ---
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false
+      - key: WHATSAPP_ACCESS_TOKEN
+        sync: false
+      - key: WHATSAPP_TEMPLATE_NAME
+        sync: false
+      - key: WHATSAPP_TEMPLATE_LANG
+        value: en
+      - key: WHATSAPP_COUNTRY_CODE
+        value: "91"
+      - key: WHATSAPP_API_VERSION
+        value: v23.0
+
+      # --- where the site lives (used in emails and for CORS) ---
+      - key: FRONTEND_URL
+        sync: false             # https://ticket-web.onrender.com (paste it after
+                                # the website's first deploy; it goes in every email)
+      - key: TIMEZONE
+        value: Asia/Kolkata
+
+  # ----------------------------------------------------------------------
+  # The website (React, built once and served from Render's CDN)
+  # ----------------------------------------------------------------------
+  - type: web
+    name: ticket-web
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: ./dist
+    routes:
+      # Send /api/... to the API service. The browser only ever talks to
+      # one domain, so there is no CORS to get wrong.
+      - type: rewrite
+        source: /api/*
+        destination: https://ticket-api.onrender.com/api/*
+      # React Router owns every other path.
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff

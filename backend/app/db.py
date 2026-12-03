@@ -16,18 +16,41 @@ class Base(DeclarativeBase):
     """Base class for all ORM models."""
 
 
+def normalise_url(url: str) -> str:
+    """Make a hosting provider's database URL usable by SQLAlchemy 2.
+
+    Render (and Heroku) hand out `postgres://...`, which SQLAlchemy 2 refuses,
+    and the default driver is psycopg2, which is not installed. Both are
+    rewritten to the psycopg 3 form.
+    """
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://"):]
+    if url.startswith("postgresql://"):
+        url = "postgresql+psycopg://" + url[len("postgresql://"):]
+    return url
+
+
 def _engine_kwargs(url: str) -> dict[str, Any]:
     # SQLite needs check_same_thread=False because FastAPI uses a thread pool.
     if url.startswith("sqlite"):
         return {"connect_args": {"check_same_thread": False}}
-    return {}
+    # A hosted database drops connections that have been idle. pool_pre_ping
+    # throws away a dead connection instead of failing the buyer's request.
+    return {
+        "pool_pre_ping": True,
+        "pool_recycle": 300,
+        "pool_size": 5,
+        "max_overflow": 5,
+    }
 
+
+DATABASE_URL = normalise_url(settings.database_url)
 
 engine: Engine = create_engine(
-    settings.database_url,
+    DATABASE_URL,
     echo=False,
     future=True,
-    **_engine_kwargs(settings.database_url),
+    **_engine_kwargs(DATABASE_URL),
 )
 
 

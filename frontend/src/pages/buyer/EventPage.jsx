@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../../api.js'
 import { saveLastOrder } from '../../auth.js'
 import ErrorBox from '../../components/ErrorBox.jsx'
@@ -191,6 +191,10 @@ export default function EventPage() {
           </form>
         )}
       </div>
+
+      <p className="center muted">
+        Already bought a ticket? <Link to="/find">Find my ticket</Link>
+      </p>
     </Layout>
   )
 }

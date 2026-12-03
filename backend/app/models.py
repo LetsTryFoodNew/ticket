@@ -43,6 +43,12 @@ class Order(Base):
     utr: Mapped[str | None] = mapped_column(String(12), unique=True, nullable=True)
     utr_attempts: Mapped[int] = mapped_column(Integer, default=0)
 
+    # Set only for rows brought in from a spreadsheet. UNIQUE, so running the
+    # same import twice cannot make the same person two tickets.
+    source_ref: Mapped[str | None] = mapped_column(
+        String(80), unique=True, nullable=True, index=True
+    )
+
     reject_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
     decided_by: Mapped[str | None] = mapped_column(String(40), nullable=True)
 

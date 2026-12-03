@@ -73,6 +73,8 @@ export const api = {
       method: 'POST',
       body: { phone, utr },
     }),
+  findTicket: (phone, name) =>
+    request('/api/find-ticket', { method: 'POST', body: { phone, name }, auth: false }),
   ticketPngUrl: (orderId, phone) =>
     `/api/orders/${encodeURIComponent(orderId)}/ticket.png?phone=${encodeURIComponent(phone)}`,
 

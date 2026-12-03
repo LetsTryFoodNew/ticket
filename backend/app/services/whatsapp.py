@@ -146,13 +146,43 @@ def caption(order: Order, ticket: Ticket) -> str:
     )
 
 
-def send_message(client: httpx.Client, payload: dict) -> str:
-    """Send one message. Returns the WhatsApp message id."""
+def send_message(client: httpx.Client, payload: dict) -> tuple[str, str]:
+    """Send one message. Returns (message id, message status).
+
+    A 200 from Meta only means the message was taken, not that it will
+    arrive. `message_status` says which: "accepted" is the good one.
+    """
     response = client.post(f"{_base_url()}/messages", headers=_headers(), json=payload)
     if response.status_code >= 400:
         raise WhatsAppError(f"Message failed: {_explain(response)}")
     messages = response.json().get("messages") or [{}]
-    return str(messages[0].get("id", ""))
+    return str(messages[0].get("id", "")), str(messages[0].get("message_status", "accepted"))
+
+
+def account_health(client: httpx.Client) -> tuple[bool, list[str]]:
+    """Ask Meta whether this account is allowed to start conversations.
+
+    Meta answers 200 to a send even when the account is blocked, and quietly
+    drops the message, so this has to be asked separately.
+    """
+    response = client.get(
+        f"{_base_url()}",
+        headers=_headers(),
+        params={"fields": "health_status"},
+    )
+    if response.status_code >= 400:
+        return True, []   # cannot tell; do not stand in the way of sending
+
+    health = response.json().get("health_status") or {}
+    problems: list[str] = []
+    for entity in health.get("entities", []):
+        if entity.get("can_send_message") == "BLOCKED":
+            for error in entity.get("errors", []):
+                problems.append(
+                    f"[{error.get('error_code')}] {entity.get('entity_type')}: "
+                    f"{error.get('error_description')} -> {error.get('possible_solution')}"
+                )
+    return not problems, problems
 
 
 def _record(db: Session, order: Order, to_number: str, status: str, note: str | None) -> None:
@@ -181,10 +211,24 @@ def send_ticket(db: Session, order: Order, ticket: Ticket) -> bool:
     try:
         with httpx.Client(timeout=TIMEOUT_SECONDS) as client:
             media_id = upload_ticket_image(client, png, f"ticket-{ticket.id}.png")
-            message_id = send_message(client, build_payload(order, ticket, media_id))
+            message_id, message_status = send_message(
+                client, build_payload(order, ticket, media_id)
+            )
     except Exception as error:  # noqa: BLE001 - a failed message must not break anything
         reason = str(error)
         logger.error("WhatsApp ticket for %s failed: %s", order.id, reason)
+        _record(db, order, to_number, STATUS_FAILED, reason)
+        return False
+
+    if message_status != "accepted":
+        # Meta took the message but will not deliver it yet. The operator has
+        # to know, or they will think the buyer has their ticket.
+        reason = (
+            f"WhatsApp did not accept the message for delivery (status: {message_status}). "
+            f"Run 'python -m app.check_whatsapp {to_number}' to see why. "
+            f"Message id: {message_id}"
+        )
+        logger.error("WhatsApp ticket for %s held: %s", order.id, message_status)
         _record(db, order, to_number, STATUS_FAILED, reason)
         return False
 

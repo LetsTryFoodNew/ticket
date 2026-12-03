@@ -234,8 +234,29 @@ first (section 9) or host the site.
    python -m app.check_whatsapp 9876543210
    ```
 
-   It uploads a sample ticket, sends it, and explains Meta's error in simple English if it
-   fails. When it works, the ops page starts sending automatically on **Approve**.
+   It first asks Meta whether your account is allowed to start conversations, then uploads a
+   sample ticket and sends it, explaining any error in simple English. When it works, the ops
+   page starts sending automatically on **Approve**.
+
+> **Meta answers `200 OK` for messages it never delivers.** A blocked account, or a message
+> outside the 24-hour window, still gets you a message id. That is why `check_whatsapp` asks
+> about the account health separately, and why anything other than `accepted` is written to the
+> Emails page as **Failed** — so you never think a buyer has a ticket they never received.
+
+### If nothing arrives
+
+Run `python -m app.check_whatsapp <your number>` and read the first block. These three stop
+delivery even though sending "works":
+
+| Meta says | What to do |
+|---|---|
+| `141006` payment method | Add a payment method to the WhatsApp Business Account. Without one, Meta blocks every message *you* start. |
+| `141010` business not verified | Meta Business Suite → Settings → **Business Info**: start verification. |
+| `131000` profile incomplete | Fill in **Legal Name**, **Country** and **Website**. Verification cannot even begin until all three are there. |
+
+Until those are cleared, a message only arrives if that person wrote to your WhatsApp number in
+the **last 24 hours**. That is a useful way to test today: message your own test number from
+your phone, then press **Send on WhatsApp**.
 
 ### Automatic: reaching real buyers (the part that takes time)
 
@@ -293,6 +314,85 @@ Check the provider's own rate card before budgeting; published prices disagree.
 
 ---
 
+## 5d. Buyers you already sold to (spreadsheet import)
+
+If the sale happened somewhere else — a spreadsheet, a phone call, an older site — bring those
+buyers in and the system makes each one an approved order with a ticket.
+
+1. Save your sheet as **CSV** (Excel: File → Save As → CSV).
+2. Look first. Nothing is written:
+
+   ```bash
+   cd backend
+   python -m app.import_buyers buyers.csv
+   ```
+3. If it looks right, do it:
+
+   ```bash
+   python -m app.import_buyers buyers.csv --commit
+   ```
+
+**Tested with 1500 rows: 1500 orders and 1500 tickets in under a second.**
+
+### What the file needs
+
+The first line is the header. Capitals do not matter, and these spellings all work:
+
+| Needed | Column may be called |
+|---|---|
+| yes | `name`, `buyer`, `customer`, `customer name`, `full name` |
+| yes | `phone`, `mobile`, `mobile number`, `contact`, `number` |
+| yes | `email`, `email id`, `e-mail`, `email address` |
+| no | `quantity`, `qty`, `tickets`, `no of tickets`, `seats` — missing means 1 |
+| no | `amount`, `paid`, `price`, `total` — missing means price × quantity |
+| no | `utr`, `transaction id`, `txn id`, `payment id` |
+| no | `ref`, `reference`, `booking id`, `order id`, `id` |
+
+`+91 98765 43210`, `098765 43210`, `91-98765-43210` and `9876543210` are all read as the same
+number.
+
+### Things it refuses to do
+
+* **It will not run twice.** The `ref` column (or, if there is none, the file name and line
+  number) is remembered, so re-running the same file makes nothing new. No buyer gets two
+  tickets because someone ran the command again.
+* **It will not oversell.** If the file needs more seats than `TOTAL_SEATS` leaves free, it
+  stops and tells you what to raise it to. Nothing is written.
+* **It will not import a half-broken file.** Bad rows are listed with their line numbers and
+  nothing is written until they are fixed or removed.
+
+Emails are **not** sent unless you add `--email`, so an import cannot accidentally mail 1500
+people. Gmail stops at about 500 a day, so for 1500 use a bulk provider (section 6) or leave
+emails off and let buyers use the page below.
+
+---
+
+## 5e. "Find my ticket" — no sending needed
+
+Buyers reach `/find`, type the **mobile number** and the **name** they booked with, and their
+QR appears. It works for buyers from the website and from the spreadsheet import alike.
+
+This is the one delivery route with no third party, no daily cap and no cost. For 1500 buyers
+it is the dependable one: WhatsApp has limits, email has limits, this has neither.
+
+**Why it asks for the name as well.** The QR is what gets somebody through the gate. If a phone
+number alone were enough, anyone who knows a buyer's number could pull up their ticket and walk
+in first. So:
+
+* the name on the booking must match too (a first name is enough — `riya` finds `Riya Sharma`);
+* "wrong name" and "no such booking" give the **same** answer, so nobody can use the page to
+  find out who booked;
+* 8 tries per computer per 15 minutes, then it stops answering.
+
+Put the link wherever your buyers already are — a WhatsApp broadcast, an Instagram bio, a
+printed sign at the gate:
+
+```
+https://<your-site>/find
+```
+
+---
+
 ## 6. Email
 
 | `EMAIL_MODE` | What happens |
@@ -333,7 +433,7 @@ sending limit (about 500 emails), which is plenty for one show.
 
 ```bash
 cd backend
-pytest                        # 60 tests
+pytest                        # 89 tests
 ```
 
 They cover the whole flow: seats, expiry, UTR rules, approve, reject, emails, WhatsApp, the
