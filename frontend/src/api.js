@@ -1,0 +1,104 @@
+// One place for every call to the server.
+//
+// * adds the staff Bearer token on /api/admin and /api/gate calls
+// * turns an error answer into an Error with the server's simple message
+// * logs the staff member out on 401, as section 11 asks
+
+import { getToken, logout } from './auth.js'
+
+export class ApiError extends Error {
+  constructor(message, status) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
+
+function needsToken(path) {
+  return path.startsWith('/api/admin') || path.startsWith('/api/gate')
+}
+
+async function request(path, { method = 'GET', body, auth } = {}) {
+  const headers = {}
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+
+  const useToken = auth === undefined ? needsToken(path) : auth
+  if (useToken) {
+    const token = getToken()
+    if (token) headers.Authorization = `Bearer ${token}`
+  }
+
+  let response
+  try {
+    response = await fetch(path, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } catch {
+    throw new ApiError('Cannot reach the server. Please check your internet.', 0)
+  }
+
+  if (response.status === 401 && useToken) {
+    // The token is gone or too old: log out and go back to the login page.
+    logout()
+    if (!window.location.pathname.endsWith('/ops/login')) {
+      window.location.assign('/ops/login')
+    }
+  }
+
+  if (!response.ok) {
+    let detail = 'Something went wrong. Please try again.'
+    try {
+      const data = await response.json()
+      if (typeof data?.detail === 'string') detail = data.detail
+    } catch {
+      /* the answer was not JSON; keep the simple message */
+    }
+    throw new ApiError(detail, response.status)
+  }
+
+  if (response.status === 204) return null
+  return response.json()
+}
+
+export const api = {
+  // ---- buyer ----
+  getEvent: () => request('/api/event'),
+  createOrder: (order) => request('/api/orders', { method: 'POST', body: order }),
+  getOrder: (orderId, phone) =>
+    request(`/api/orders/${encodeURIComponent(orderId)}?phone=${encodeURIComponent(phone)}`),
+  submitUtr: (orderId, phone, utr) =>
+    request(`/api/orders/${encodeURIComponent(orderId)}/utr`, {
+      method: 'POST',
+      body: { phone, utr },
+    }),
+  ticketPngUrl: (orderId, phone) =>
+    `/api/orders/${encodeURIComponent(orderId)}/ticket.png?phone=${encodeURIComponent(phone)}`,
+
+  // ---- staff ----
+  login: (username, password) =>
+    request('/api/auth/login', { method: 'POST', body: { username, password }, auth: false }),
+  opsConfig: () => request('/api/admin/config'),
+  stats: () => request('/api/admin/stats'),
+  orders: ({ status, q } = {}) => {
+    const params = new URLSearchParams()
+    if (status && status !== 'all') params.set('status', status)
+    if (q) params.set('q', q)
+    const query = params.toString()
+    return request(`/api/admin/orders${query ? `?${query}` : ''}`)
+  },
+  approve: (orderId) => request(`/api/admin/orders/${orderId}/approve`, { method: 'POST' }),
+  reject: (orderId, reason) =>
+    request(`/api/admin/orders/${orderId}/reject`, { method: 'POST', body: { reason } }),
+  resendTicket: (orderId) =>
+    request(`/api/admin/orders/${orderId}/resend-ticket`, { method: 'POST' }),
+  sendWhatsapp: (orderId) =>
+    request(`/api/admin/orders/${orderId}/send-whatsapp`, { method: 'POST' }),
+  cancelTicket: (ticketId, reason) =>
+    request(`/api/admin/tickets/${ticketId}/cancel`, { method: 'POST', body: { reason } }),
+  emails: () => request('/api/admin/emails'),
+  email: (id) => request(`/api/admin/emails/${id}`),
+  scans: (limit = 50) => request(`/api/admin/scans?limit=${limit}`),
+  scan: (qrText) => request('/api/gate/scan', { method: 'POST', body: { qr_text: qrText } }),
+}

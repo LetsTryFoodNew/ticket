@@ -1,0 +1,392 @@
+# Concert Ticket System (demo)
+
+Sell tickets for **one concert**, take the money by **UPI**, check the payment **by hand**, and
+let people in with a **QR code that works only once**.
+
+There is no payment gateway and no paid service. The money goes straight to your own UPI ID.
+
+```
+BUYING (online)
+Buyer form ──► Pays your UPI QR ──► Types the 12-digit UTR ──► Order = pending
+                                                                   │
+                            Operator checks the bank app ◄─────────┘
+                               │                   │
+                            Approve              Reject
+                               │                   │
+              Ticket + signed QR created     "Payment not found" email
+              Ticket email sent
+
+ENTRY (concert day)
+Staff scans QR ──► first scan  → VALID (person goes in)
+                   scan again  → ALREADY USED
+                   fake QR     → FAKE
+```
+
+---
+
+## 1. What you need
+
+- Python 3.11 or newer
+- Node.js 18 or newer
+- Your own UPI ID (for example `yourname@okaxis`)
+
+---
+
+## 2. Start the backend
+
+```bash
+cd backend
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env               # Windows: copy .env.example .env
+```
+
+Now open `backend/.env` and change these:
+
+| Setting | What to put |
+|---|---|
+| `UPI_ID`, `UPI_PAYEE_NAME` | your UPI ID and the name shown in the UPI app |
+| `TICKET_SECRET`, `JWT_SECRET` | long random strings (see below) |
+| `ADMIN_PASSWORD`, `GATE_PASSWORD` | your own passwords |
+| `EVENT_NAME`, `EVENT_DATE`, `EVENT_VENUE`, `TICKET_PRICE`, `TOTAL_SEATS` | your event |
+
+Make the secrets with:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+If a secret is still `change-me`, the server prints a big warning when it starts.
+
+Run it:
+
+```bash
+uvicorn app.main:app --reload --port 8000
+```
+
+- API: `http://localhost:8000`
+- API documentation you can click through: `http://localhost:8000/docs`
+
+Optional demo data:
+
+```bash
+python -m app.seed            # fills an empty database
+python -m app.seed --reset    # deletes everything first, then fills
+```
+
+---
+
+## 3. Start the frontend
+
+```bash
+cd frontend
+npm install
+npm run dev                   # http://localhost:5173
+```
+
+Vite sends `/api/...` to `http://localhost:8000`, so there is no CORS problem while developing.
+If port 8000 is busy and you run the API somewhere else:
+
+```bash
+VITE_API_TARGET=http://localhost:8010 npm run dev
+```
+
+---
+
+## 4. The pages
+
+**Buyer** (works on a phone)
+
+| Page | What it does |
+|---|---|
+| `/` | Event details and the booking form |
+| `/pay/:orderId` | UPI QR, countdown, and the box for the UTR number |
+| `/ticket` or `/ticket/:orderId` | Order status, and the ticket QR once it is approved |
+
+**Operations** (staff only — log in at `/ops/login`)
+
+| Page | Who | What it does |
+|---|---|---|
+| `/ops/orders` | admin | Stats, pending orders, Approve / Reject, Resend ticket, Cancel ticket |
+| `/ops/scan` | gate + admin | Camera scanner for the gate |
+| `/ops/emails` | admin | Every email the system made (the demo mailbox) |
+| `/ops/scans` | admin | The last 50 scans |
+
+Two logins come from `.env`: `ADMIN_USERNAME` (can do everything) and `GATE_USERNAME`
+(can **only** use the scanner).
+
+---
+
+## 5. Try the whole thing in 2 minutes
+
+1. Start the backend and the frontend with `EMAIL_MODE=outbox`.
+2. Open `http://localhost:5173` and book **2 tickets**.
+3. The pay page shows a UPI QR for ₹1,000. Type the dummy UTR `412345678901` and send it.
+4. Open `http://localhost:5173/ops/login`, log in as admin, and press **Approve** on the order.
+5. Go to **Emails** — the ticket email with the QR code is there.
+6. Open **My ticket** (order ID + mobile number) — the QR is shown.
+7. Go to **Scanner**, paste the ticket text (**Copy QR text** on the orders page) and press Check.
+   You get a green **VALID**. Do it again: red **ALREADY USED**.
+8. Book again and use the same UTR → "This UTR is already used for another order."
+
+---
+
+## 5b. Testing with real money (one full round)
+
+Do this once before the show. It costs only the ticket price, and you pay yourself.
+
+1. **Make the test cheap.** In `backend/.env` set `TICKET_PRICE=1`, and put it back to the real
+   price afterwards.
+2. **Restart the API** after any `.env` change. `--reload` watches Python files, not `.env`.
+3. Open `http://localhost:5173`, book 1 ticket, and use an email you can open.
+4. On the pay page, scan the UPI QR with your phone and pay the **exact** amount.
+   If your UPI app refuses because the money would go to your own account, pay from another
+   person's phone, or from a second bank account.
+5. Find the 12-digit number in your UPI app and type it in:
+   - Paytm: payment details → **UPI Ref No.**
+   - Google Pay: open the payment → **UPI transaction ID**
+   - PhonePe: History → open the payment → **UTR**
+6. Open `http://localhost:5173/ops/login`, log in as the admin user from `.env`.
+7. On **Orders → Pending**, check the amount and the UTR against your bank or UPI app, then
+   press **Approve → Yes, approve**.
+8. The ticket email arrives in a few seconds. **Emails** shows it as `Sent` (green). If it says
+   `Failed`, the reason is printed on that row.
+9. Open `http://localhost:5173/ops/scan` **on the same computer** (the camera is allowed on
+   `localhost`), and hold the phone with the ticket QR in front of the webcam:
+   green **VALID** with the name and seats. Scan it again: red **ALREADY USED**.
+   No webcam? Use **Copy QR text** on the orders page and paste it into the box on the
+   scanner page.
+10. **Scan log** shows both scans. **Orders → Approved** now says "Checked in".
+
+A ticket QR only works against the database it was made in. A ticket from a test database will
+show as **FAKE** on another server, which is correct behaviour, not a bug.
+
+---
+
+## 5c. Sending the ticket to the buyer's phone (WhatsApp)
+
+There are two ways, and the system picks the right one by itself:
+
+| | Manual (default) | Automatic |
+|---|---|---|
+| Switched on by | nothing — it always works | `WHATSAPP_PHONE_NUMBER_ID` + `WHATSAPP_ACCESS_TOKEN` in `backend/.env` |
+| What the button does | opens WhatsApp with the message written; **you** press send | the server sends it, no window opens |
+| What the buyer gets | a message with a **link** to the ticket page | the **QR picture** itself, in the chat |
+| Needs an account with Meta | no | yes |
+| Cost | free | about ₹0.11–0.20 per message in India |
+
+The ticket is also sent automatically right after you press **Approve**, so for most orders you
+never touch the button at all. Every message is written to the **Emails** page as
+`ticket on WhatsApp`, with `Sent` or `Failed` and Meta's reason, and a failed one has a
+**Send on WhatsApp again** button.
+
+**If WhatsApp fails, nothing else breaks.** The order is still approved, the ticket still exists
+and the email still goes out. WhatsApp is an extra, never a gate.
+
+### Manual: no account, no cost
+
+On **Orders → Approved**, each row has a **Send on WhatsApp** button. It opens WhatsApp (the
+phone app, or WhatsApp Web on a computer) with the message already written:
+
+```
+Hello Asha Rao,
+
+Your payment of ₹1,000 is confirmed. Here is your ticket for Sunset Live Concert.
+
+Ticket ID: TKT-Z9EF-2DMH
+Seats: 2
+When: 20 Dec 2026, 7:00 pm
+Where: Open Air Grounds, New Delhi
+
+Open your ticket (QR code):
+https://your-site/ticket/ORD-XRG7U2
+
+Show the QR code at the gate. It works only once, so please do not share it.
+The same ticket is also in your email.
+```
+
+**The link must be reachable from the buyer's phone.** While you run on `localhost` the page
+warns you, because a `localhost` link opens nothing on someone else's phone. Start a tunnel
+first (section 9) or host the site.
+
+### Automatic: setting it up (about an hour)
+
+1. Go to <https://developers.facebook.com>, **Create app** → type **Business** → add the
+   **WhatsApp** product. You do not need to own a phone number: Meta gives you a free test
+   number to send from.
+2. Open **WhatsApp → API Setup**. Copy two things:
+   * **Phone number ID** (a long number under the "From" box — not the phone number itself)
+   * **Temporary access token** (valid 24 hours; good enough to test today)
+3. In the **To** box, add your own phone number and type in the code WhatsApp sends you. While
+   you are on the test number you may only message numbers added here.
+4. Put them in `backend/.env`:
+
+   ```env
+   WHATSAPP_PHONE_NUMBER_ID=123456789012345
+   WHATSAPP_ACCESS_TOKEN=EAAG...
+   ```
+5. **Restart the backend** — `.env` is read only when it starts.
+6. Check it before the event:
+
+   ```bash
+   cd backend
+   python -m app.check_whatsapp 9876543210
+   ```
+
+   It uploads a sample ticket, sends it, and explains Meta's error in simple English if it
+   fails. When it works, the ops page starts sending automatically on **Approve**.
+
+### Automatic: reaching real buyers (the part that takes time)
+
+Steps 1–6 only reach numbers **you** added, or buyers who messaged you in the last 24 hours.
+WhatsApp calls this the *customer service window*, and it is the one rule that catches people
+out: a buyer who just paid has never messaged you, so a plain message to them is refused.
+
+To reach anyone, you need an **approved template**:
+
+1. **WhatsApp Manager → Message templates → Create**, category **Utility** (not Marketing —
+   Utility is cheaper and approved faster).
+2. Header: **Image**. Body: six variables, in this order —
+   name, amount, ticket ID, seats, when, venue. For example:
+
+   ```
+   Hello {{1}}, your payment of {{2}} is confirmed.
+   Ticket ID: {{3}}
+   Seats: {{4}}
+   {{5}} · {{6}}
+   Show the QR above at the gate. It works only once, so please do not share it.
+   ```
+3. Approval usually takes minutes, sometimes a day. Then:
+
+   ```env
+   WHATSAPP_TEMPLATE_NAME=ticket_ready
+   WHATSAPP_TEMPLATE_LANG=en
+   ```
+   and restart. The ops page stops showing the "testing mode" warning.
+
+A business that is **not** verified may message **250 different people per 24 hours**, which is
+enough for a 200-seat show. Verification (uploading company documents) only matters above that.
+
+If WhatsApp is still waiting on approval on the day of the show, nothing is lost: emails go out
+as usual and the manual button is still there.
+
+### All the WhatsApp settings
+
+| Setting | Meaning |
+|---|---|
+| `WHATSAPP_PHONE_NUMBER_ID` | The "From" number's id. Empty = automatic sending off. |
+| `WHATSAPP_ACCESS_TOKEN` | Temporary (24 h) or a permanent System User token. Empty = off. |
+| `WHATSAPP_TEMPLATE_NAME` | Empty = plain image, 24-hour window only. Set = reaches every buyer. |
+| `WHATSAPP_TEMPLATE_LANG` | The template's language code, e.g. `en` or `en_US`. Must match exactly. |
+| `WHATSAPP_COUNTRY_CODE` | Put in front of the 10-digit phone number. `91` for India. |
+| `WHATSAPP_API_VERSION` | Graph API version, `v23.0`. |
+| `WHATSAPP_API_BASE` | Only for testing — point it at a fake server instead of Meta. |
+
+### Other ways to reach a phone
+
+| Way | What it needs |
+|---|---|
+| SMS (MSG91, Fast2SMS, Gupshup) | DLT registration with the telcos (one-time fee, a few days), then about ₹0.11–0.25 per SMS. SMS cannot carry a picture, only the link. |
+
+Check the provider's own rate card before budgeting; published prices disagree.
+
+---
+
+## 6. Email
+
+| `EMAIL_MODE` | What happens |
+|---|---|
+| `outbox` (default) | Nothing is sent. Every email is saved and shown on the Emails page. |
+| `smtp` | The email is really sent with STARTTLS, and the result (sent / failed) is saved. |
+
+Every email is saved in the database in both modes, so there is always a record.
+
+### Sending real emails with Gmail
+
+1. Turn on **2-Step Verification** on your Google account (needed for the next step).
+2. Make an **App Password** at <https://myaccount.google.com/apppasswords>. You get 16 letters.
+3. In `backend/.env`, put it in `SMTP_PASSWORD` **without the spaces**, and set:
+
+   ```env
+   EMAIL_MODE=smtp
+   SMTP_USER=you@gmail.com
+   SMTP_PASSWORD=abcdefghijklmnop
+   EMAIL_FROM="Sunset Live <you@gmail.com>"
+   ```
+4. **Restart the server** — `.env` is read only when it starts.
+5. Check it works before the event:
+
+   ```bash
+   cd backend
+   python -m app.check_email you@example.com
+   ```
+
+   It sends one test email and explains the problem in simple English if it fails.
+
+Your normal Gmail password will **not** work: Google blocks it for SMTP. Gmail also has a daily
+sending limit (about 500 emails), which is plenty for one show.
+
+---
+
+## 7. Tests
+
+```bash
+cd backend
+pytest                        # 60 tests
+```
+
+They cover the whole flow: seats, expiry, UTR rules, approve, reject, emails, WhatsApp, the
+gate scan, and two tests where 8 requests arrive at the same moment (one ticket, one entry).
+The WhatsApp tests never touch the network — Meta is replaced by a fake, so they check the
+exact JSON that would have been sent.
+
+---
+
+## 8. How the safety works
+
+- The **amount is always worked out on the server** (`quantity × TICKET_PRICE`). Anything the
+  browser sends about money is ignored.
+- A **UTR can be used only once** (unique in the database) and only 5 tries per order.
+- To see an order you need the **order ID and the mobile number** used to book it.
+- The ticket QR is `TKT-xxxx-xxxx.<signature>`. The signature is HMAC-SHA256 with
+  `TICKET_SECRET`, so nobody can make a working ticket without that secret. The QR holds **no**
+  personal data.
+- **Approve** and **scan** are each a single conditional SQL `UPDATE`, so a double click or two
+  gates scanning at once can never make two tickets or let two people in.
+- Staff use a JWT token with a role (`admin` or `gate`) that expires after `JWT_HOURS`.
+- Every scan is written to the scan log — good, used and fake.
+- `.env` is never committed. Only `.env.example` is.
+
+---
+
+## 9. Testing the camera on a real phone
+
+Browsers only allow the camera on `https` or `localhost`. To use a real phone:
+
+```bash
+cloudflared tunnel --url http://localhost:5173
+```
+
+Then add the tunnel host to `server.allowedHosts` in `frontend/vite.config.js`.
+
+---
+
+## 10. Common problems
+
+| Problem | What to do |
+|---|---|
+| `address already in use` on port 8000 | Run the API on another port and start Vite with `VITE_API_TARGET=http://localhost:<port>` |
+| Big warning about `change-me` at startup | Put real random values in `TICKET_SECRET` and `JWT_SECRET` |
+| The scanner shows "No camera here" | You are not on `https` or `localhost`, or the camera is blocked. Use the "type the ticket text" box. |
+| Ticket QR not visible in Gmail | Only the saved preview uses a `data:` image. The real email attaches the PNG and shows it with `cid:`. |
+| `python -m app.seed` says nothing was changed | The database already has orders. Use `--reset` or `--add`. |
+
+---
+
+## 11. Not included (on purpose)
+
+Payment gateway with auto-approval, one QR per seat, offline gate scanning, refund flow, and
+hosting with Postgres + HTTPS. See section 18 of `claude.md`.
+
+(WhatsApp tickets *were* on this list and have since been built — see section 5c.)

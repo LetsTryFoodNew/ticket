@@ -1,0 +1,100 @@
+"""Database tables: Order, Ticket, Email, ScanLog.
+
+All datetimes are stored as timezone-aware UTC.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db import Base
+from app.timeutils import now_utc
+
+# ---- status values (kept as plain strings so the DB stays easy to read) ----
+
+ORDER_AWAITING_PAYMENT = "awaiting_payment"
+ORDER_PENDING = "pending"
+ORDER_APPROVED = "approved"
+ORDER_REJECTED = "rejected"
+ORDER_EXPIRED = "expired"
+
+TICKET_UNUSED = "unused"
+TICKET_USED = "used"
+TICKET_CANCELLED = "cancelled"
+
+# Seats are blocked by these order statuses.
+SEAT_HOLDING_STATUSES = (ORDER_AWAITING_PAYMENT, ORDER_PENDING, ORDER_APPROVED)
+
+
+class Order(Base):
+    __tablename__ = "orders"
+
+    id: Mapped[str] = mapped_column(String(16), primary_key=True)
+    name: Mapped[str] = mapped_column(String(60))
+    email: Mapped[str] = mapped_column(String(255), index=True)
+    phone: Mapped[str] = mapped_column(String(10), index=True)
+    quantity: Mapped[int] = mapped_column(Integer)
+    amount: Mapped[int] = mapped_column(Integer)  # whole rupees, never float
+    status: Mapped[str] = mapped_column(String(20), default=ORDER_AWAITING_PAYMENT, index=True)
+
+    utr: Mapped[str | None] = mapped_column(String(12), unique=True, nullable=True)
+    utr_attempts: Mapped[int] = mapped_column(Integer, default=0)
+
+    reject_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    decided_by: Mapped[str | None] = mapped_column(String(40), nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    utr_submitted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    ticket: Mapped[Ticket | None] = relationship(back_populates="order", uselist=False)
+
+
+class Ticket(Base):
+    __tablename__ = "tickets"
+
+    id: Mapped[str] = mapped_column(String(20), primary_key=True)
+    # UNIQUE: one ticket per order, even if Approve is clicked twice.
+    order_id: Mapped[str] = mapped_column(ForeignKey("orders.id"), unique=True, index=True)
+    seats: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(20), default=TICKET_UNUSED, index=True)
+
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    scanned_by: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    cancel_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+    order: Mapped[Order] = relationship(back_populates="ticket")
+
+
+class Email(Base):
+    """Log of every email. In outbox mode this is also the demo mailbox."""
+
+    __tablename__ = "emails"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    order_id: Mapped[str] = mapped_column(String(16), index=True)
+    to_address: Mapped[str] = mapped_column(String(255))
+    subject: Mapped[str] = mapped_column(String(255))
+    kind: Mapped[str] = mapped_column(String(20))  # order_received / ticket / rejected
+    html_preview: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(10), default="saved")  # saved / sent / failed
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+
+class ScanLog(Base):
+    __tablename__ = "scan_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    raw_text: Mapped[str] = mapped_column(String(200))
+    ticket_id: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    result: Mapped[str] = mapped_column(String(20))  # VALID / ALREADY_USED / FAKE / CANCELLED
+    scanned_by: Mapped[str] = mapped_column(String(40))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
