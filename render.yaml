@@ -20,7 +20,7 @@ services:
   # The API (FastAPI)
   # ----------------------------------------------------------------------
   - type: web
-    name: ticket-api
+    name: letstry-ticket-api
     runtime: python
     region: singapore
     plan: free                 # free spins down after 15 min - switch to starter before the show
@@ -109,7 +109,7 @@ services:
 
       # --- where the site lives (used in emails and for CORS) ---
       - key: FRONTEND_URL
-        sync: false             # https://ticket-web.onrender.com (paste it after
+        sync: false             # https://letstry-ticket-web.onrender.com (paste it after
                                 # the website's first deploy; it goes in every email)
       - key: TIMEZONE
         value: Asia/Kolkata
@@ -118,7 +118,7 @@ services:
   # The website (React, built once and served from Render's CDN)
   # ----------------------------------------------------------------------
   - type: web
-    name: ticket-web
+    name: letstry-ticket-web
     runtime: static
     rootDir: frontend
     buildCommand: npm ci && npm run build
@@ -128,7 +128,7 @@ services:
       # one domain, so there is no CORS to get wrong.
       - type: rewrite
         source: /api/*
-        destination: https://ticket-api.onrender.com/api/*
+        destination: https://letstry-ticket-api.onrender.com/api/*
       # React Router owns every other path.
       - type: rewrite
         source: /*

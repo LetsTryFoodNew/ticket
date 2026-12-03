@@ -27,7 +27,7 @@ your machine. **Check that before you push**: `git status` must not list `.env`.
 ## 2. Create the services
 
 Render dashboard → **New** → **Blueprint** → pick the repository. Render reads `render.yaml`
-and offers `ticket-db`, `ticket-api` and `ticket-web`. It will ask you for every value marked
+and offers `ticket-db`, `letstry-ticket-api` and `letstry-ticket-web`. It will ask you for every value marked
 `sync: false` — that is the list in section 3.
 
 `TICKET_SECRET` and `JWT_SECRET` are **invented by Render**, not typed by you. They never
@@ -51,7 +51,7 @@ appear in the repository.
 | `SMTP_USER` | `you@gmail.com` | |
 | `SMTP_PASSWORD` | the 16-letter app password | no spaces |
 | `EMAIL_FROM` | `Sunset Live <you@gmail.com>` | |
-| `FRONTEND_URL` | `https://ticket-web.onrender.com` | **after** the website's first deploy |
+| `FRONTEND_URL` | `https://letstry-ticket-web.onrender.com` | **after** the website's first deploy |
 | `WHATSAPP_*` | leave blank for now | see README section 5c |
 
 The staff passwords are the only thing standing between a stranger and your approve button.
@@ -59,7 +59,7 @@ Use something long. Do not reuse `admin12345`.
 
 ## 4. Two things to fix after the first deploy
 
-1. **The API's real address.** If `ticket-api` was taken, Render names it something else. Open
+1. **The API's real address.** If `letstry-ticket-api` was taken, Render names it something else. Open
    `render.yaml`, change the rewrite destination to the real address, and push:
 
    ```yaml
