@@ -26,6 +26,7 @@ class TierOut(BaseModel):
     seats: int          # how many exist in total
     seats_left: int
     sold_out: bool
+    coupon_allowed: bool = True   # may a discount code be used on this type?
     blurb: str = ""
 
 
@@ -127,8 +128,11 @@ class OrderCreate(BaseModel):
     quantity: int = Field(default=1, ge=1)
     tier: str | None = None     # ticket type code, e.g. "VIP"
     offer: str | None = None    # offer code; when set, quantity is ignored
+    # A discount code. Only the code travels: the percentage and the rupees
+    # off are looked up on the server.
+    coupon: str | None = None
 
-    @field_validator("tier", "offer")
+    @field_validator("tier", "offer", "coupon")
     @classmethod
     def upper_code(cls, value: str | None) -> str | None:
         return value.upper() if value else None
@@ -202,11 +206,79 @@ class OrderView(BaseModel):
     tier_name: str | None = None
     offer_name: str | None = None
     food_coupon: int = 0
+    coupon_code: str | None = None   # discount code used
+    coupon_name: str | None = None
+    discount: int = 0                # rupees the code took off
+    full_amount: int = 0             # amount before the discount
     created_at: str
     expires_at: str
     reject_reason: str | None = None
     payment: PaymentOut | None = None   # only while awaiting_payment
     ticket: TicketOut | None = None     # only when approved
+
+
+# --------------------------------------------------------------------------
+# coupon codes
+# --------------------------------------------------------------------------
+
+
+class CouponCheckIn(BaseModel):
+    """Body of POST /api/coupons/check - "is this code any good for me?".
+
+    The browser says which code and which ticket, never what it is worth.
+    """
+
+    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
+
+    code: str = Field(min_length=1, max_length=30)
+    tier: str | None = None
+    offer: str | None = None
+    quantity: int = Field(default=1, ge=1, le=50)
+
+    @field_validator("code", "tier", "offer")
+    @classmethod
+    def upper_code(cls, value: str | None) -> str | None:
+        return value.upper() if value else None
+
+
+class CouponCheckOut(BaseModel):
+    """What the code is worth on that exact order."""
+
+    code: str
+    name: str
+    percent_off: int
+    amount: int           # before the discount
+    discount: int         # rupees off
+    final_amount: int     # what the buyer will pay
+
+
+class CouponCreate(BaseModel):
+    """Body of POST /api/admin/coupons."""
+
+    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
+
+    name: str = Field(min_length=2, max_length=60)
+    code: str = Field(min_length=3, max_length=24)
+    percent_off: int = Field(ge=1, le=90)
+
+
+class CouponActiveIn(BaseModel):
+    """Switch a code on or off."""
+
+    active: bool
+
+
+class CouponRow(BaseModel):
+    """One line on the operations Coupons page."""
+
+    code: str
+    name: str
+    percent_off: int
+    active: bool
+    created_by: str
+    created_at: str
+    times_used: int = 0      # live orders that used it
+    discount_given: int = 0  # rupees it has taken off those orders
 
 
 # --------------------------------------------------------------------------
@@ -258,6 +330,7 @@ class StatsOut(BaseModel):
     revenue: int           # rupees from approved orders
     checked_in_seats: int  # seats already scanned at the gate
     food_coupons: int = 0  # rupees of food coupons on approved orders
+    discount_given: int = 0  # rupees given away by coupon codes (approved orders)
     tiers: list[TierStatsOut] = []
 
 
@@ -275,6 +348,9 @@ class AdminOrderRow(BaseModel):
     tier_name: str | None = None
     offer_name: str | None = None
     food_coupon: int = 0
+    coupon_code: str | None = None
+    discount: int = 0
+    full_amount: int = 0
     utr: str | None = None
     utr_attempts: int = 0
     reject_reason: str | None = None

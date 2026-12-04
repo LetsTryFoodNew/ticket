@@ -228,6 +228,12 @@ export default function OrdersPage() {
               </tr>
             </tbody>
           </table>
+          {stats.discount_given > 0 && (
+            <p className="muted small" style={{ margin: '8px 0 0' }}>
+              Given away by coupon codes on approved orders:{' '}
+              <strong>{rupees(stats.discount_given)}</strong>
+            </p>
+          )}
           {stats.food_coupons > 0 && (
             <p className="muted small" style={{ padding: '8px 14px', margin: 0 }}>
               Food coupons owed on approved orders: <strong>{rupees(stats.food_coupons)}</strong>
@@ -336,7 +342,14 @@ export default function OrdersPage() {
                     )}
                   </td>
                   <td>{row.quantity}</td>
-                  <td className="amount-cell">{rupees(row.amount)}</td>
+                  <td className="amount-cell">
+                    {rupees(row.amount)}
+                    {row.discount > 0 && (
+                      <div className="muted small">
+                        {row.coupon_code} −{rupees(row.discount)}
+                      </div>
+                    )}
+                  </td>
                   <td>
                     {row.utr ? (
                       <div className="row">

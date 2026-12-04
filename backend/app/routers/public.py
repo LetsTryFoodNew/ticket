@@ -9,6 +9,8 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.db import get_db
 from app.schemas import (
+    CouponCheckIn,
+    CouponCheckOut,
     EventOut,
     OfferOut,
     TierOut,
@@ -21,6 +23,7 @@ from app.schemas import (
     UtrIn,
 )
 from app.security import ticket_qr_text
+from app.services import coupons as coupons_service
 from app.services import lookup
 from app.services import mailer
 from app.services import orders as orders_service
@@ -53,6 +56,7 @@ def event(db: Session = Depends(get_db)) -> EventOut:
             seats=tier.seats,
             seats_left=left_by_tier[tier.code],
             sold_out=left_by_tier[tier.code] <= 0,
+            coupon_allowed=tier.coupon_allowed,
             blurb=tier.blurb,
         )
         for tier in catalogue.tiers
@@ -101,6 +105,33 @@ def create_order(data: OrderCreate, db: Session = Depends(get_db)) -> OrderCreat
         expires_at=iso_local(order.expires_at) or "",
         payment=orders_service.payment_block(order),
     )
+
+
+@router.post("/coupons/check", response_model=CouponCheckOut)
+def check_coupon(
+    data: CouponCheckIn,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> CouponCheckOut:
+    """Tell the buyer what a discount code is worth before they pay.
+
+    This only reads: it creates nothing and holds no seats. The number of
+    tries from one computer is capped, because otherwise this endpoint would
+    be a free way to guess codes.
+    """
+    caller = request.client.host if request.client else "unknown"
+    if coupons_service.too_many_tries(caller):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many coupon codes tried. Please wait 15 minutes.",
+        )
+    try:
+        return orders_service.quote_coupon(db, data)
+    except HTTPException:
+        # Only a wrong code counts against the cap, so re-checking a code the
+        # buyer really has (every time they change the quantity) is free.
+        coupons_service.note_wrong_guess(caller)
+        raise
 
 
 @router.get("/orders/{order_id}", response_model=OrderView)

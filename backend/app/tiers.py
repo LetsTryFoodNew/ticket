@@ -36,6 +36,9 @@ class Tier:
     price: int          # whole rupees, per seat
     seats: int          # how many exist in total
     food_coupon: int    # rupees of the price usable at the food stalls, per seat
+    # Whether a discount code may be used on this type. The cheapest ticket
+    # is usually sold at cost, so a percentage off it loses money.
+    coupon_allowed: bool = True
     blurb: str = ""
 
 
@@ -79,6 +82,11 @@ class Catalogue:
 
     def offers_for(self, tier_code: str) -> tuple[Offer, ...]:
         return tuple(item for item in self.offers if item.tier == tier_code)
+
+    @property
+    def any_coupon_allowed(self) -> bool:
+        """True when a discount code can be used on at least one type."""
+        return any(item.coupon_allowed for item in self.tiers)
 
 
 def _single_tier() -> Catalogue:
@@ -141,6 +149,7 @@ def load(path: Path | None = None) -> Catalogue:
                 price=int(item["price"]),
                 seats=int(item["seats"]),
                 food_coupon=int(item.get("food_coupon", 0)),
+                coupon_allowed=bool(item.get("coupon_allowed", True)),
                 blurb=item.get("blurb", ""),
             )
             for item in raw["tiers"]

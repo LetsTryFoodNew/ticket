@@ -25,6 +25,7 @@ function OpsTopBar() {
     <nav className="topbar">
       {isAdmin && <NavLink to="/ops/orders">Orders</NavLink>}
       <NavLink to="/ops/scan">Scanner</NavLink>
+      {isAdmin && <NavLink to="/ops/coupons">Coupons</NavLink>}
       {isAdmin && <NavLink to="/ops/emails">Emails</NavLink>}
       {isAdmin && <NavLink to="/ops/scans">Scan log</NavLink>}
       <span className="topbar__spacer" />

@@ -42,9 +42,23 @@ export default function OrderStatusCard({ order, phone, event }) {
               <td>Tickets</td>
               <td>{order.quantity}</td>
             </tr>
+            {order.discount > 0 && (
+              <>
+                <tr>
+                  <td>Price</td>
+                  <td className="muted">{rupees(order.full_amount)}</td>
+                </tr>
+                <tr>
+                  <td>Coupon {order.coupon_code}</td>
+                  <td style={{ color: 'var(--green)' }}>− {rupees(order.discount)}</td>
+                </tr>
+              </>
+            )}
             <tr>
               <td>Amount</td>
-              <td>{rupees(order.amount)}</td>
+              <td>
+                <strong>{rupees(order.amount)}</strong>
+              </td>
             </tr>
             {order.food_coupon > 0 && (
               <tr>

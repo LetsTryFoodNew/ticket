@@ -1,5 +1,5 @@
 {
-  "_comment": "Ticket types and offers for the show. Edit the numbers here, then restart the server. Prices are whole rupees. 'food_coupon' is how much of the price the buyer can spend at the food stalls; 0 means none.",
+  "_comment": "Ticket types and offers for the show. Edit the numbers here, then restart the server. Prices are whole rupees. 'food_coupon' is how much of the price the buyer can spend at the food stalls; 0 means none. 'coupon_allowed' false means discount codes do not work on that type; leave it out and they do.",
 
   "tiers": [
     {
@@ -8,6 +8,7 @@
       "price": 699,
       "seats": 1100,
       "food_coupon": 0,
+      "coupon_allowed": false,
       "blurb": "Standing area. Entry to the show."
     },
     {
@@ -16,6 +17,7 @@
       "price": 1099,
       "seats": 800,
       "food_coupon": 200,
+      "coupon_allowed": true,
       "blurb": "Closer to the stage. Includes a Rs 200 food coupon."
     },
     {
@@ -24,6 +26,7 @@
       "price": 1599,
       "seats": 300,
       "food_coupon": 300,
+      "coupon_allowed": true,
       "blurb": "Best view, separate entry. Includes a Rs 300 food coupon."
     }
   ],

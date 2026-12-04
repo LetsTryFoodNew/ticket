@@ -11,6 +11,9 @@ from app.models import Email, Order, ScanLog, Ticket
 from app.schemas import (
     AdminOrderRow,
     CancelIn,
+    CouponActiveIn,
+    CouponCreate,
+    CouponRow,
     EmailDetail,
     EmailRow,
     MessageOut,
@@ -22,6 +25,7 @@ from app.schemas import (
 )
 from app.config import settings
 from app.security import StaffUser, require_admin
+from app.services import coupons as coupons_service
 from app.services import mailer
 from app.services import orders as orders_service
 from app.services import tickets as tickets_service
@@ -143,6 +147,66 @@ def send_whatsapp(
     background.add_task(whatsapp_service.send_ticket_whatsapp, order_id)
     number = whatsapp_service.to_wa_number(order.phone)
     return MessageOut(detail=f"WhatsApp ticket is on its way to +{number}.")
+
+
+# --------------------------------------------------------------------------
+# coupon codes
+# --------------------------------------------------------------------------
+
+
+def _coupon_row(db: Session, coupon) -> CouponRow:
+    times_used, discount_given = coupons_service.usage(db, coupon.code)
+    return CouponRow(
+        code=coupon.code,
+        name=coupon.name,
+        percent_off=coupon.percent_off,
+        active=bool(coupon.active),
+        created_by=coupon.created_by,
+        created_at=iso_local(coupon.created_at) or "",
+        times_used=times_used,
+        discount_given=discount_given,
+    )
+
+
+@router.get("/coupons", response_model=list[CouponRow])
+def list_coupons(db: Session = Depends(get_db)) -> list[CouponRow]:
+    """Every discount code, newest first, with what each has cost so far."""
+    return [_coupon_row(db, coupon) for coupon in coupons_service.all_coupons(db)]
+
+
+@router.post("/coupons", response_model=CouponRow, status_code=status.HTTP_201_CREATED)
+def create_coupon(
+    data: CouponCreate,
+    db: Session = Depends(get_db),
+    staff: StaffUser = Depends(require_admin),
+) -> CouponRow:
+    """Make a new discount code."""
+    coupon = coupons_service.create(
+        db,
+        name=data.name,
+        code=data.code,
+        percent_off=data.percent_off,
+        by=staff.username,
+    )
+    return _coupon_row(db, coupon)
+
+
+@router.post("/coupons/{code}/active", response_model=CouponRow)
+def set_coupon_active(
+    code: str,
+    data: CouponActiveIn,
+    db: Session = Depends(get_db),
+) -> CouponRow:
+    """Switch a code on or off. Orders that already used it do not change."""
+    coupon = coupons_service.set_active(db, code, data.active)
+    return _coupon_row(db, coupon)
+
+
+@router.delete("/coupons/{code}", response_model=MessageOut)
+def delete_coupon(code: str, db: Session = Depends(get_db)) -> MessageOut:
+    """Delete a code that was never used. A used code must be switched off."""
+    removed = coupons_service.remove(db, code)
+    return MessageOut(detail=f"Coupon {removed} deleted.")
 
 
 # --------------------------------------------------------------------------

@@ -19,6 +19,14 @@ export default function EventPage() {
   // What the buyer picked: a ticket type, or an offer. The code is all the
   // server needs - it works out every rupee itself.
   const [pick, setPick] = useState(null)   // { kind: 'tier' | 'offer', code }
+  // Discount code. `couponText` is what they are typing, `couponCode` is the
+  // code the server accepted, and `couponInfo` is the server's own sum. The
+  // browser never works out a discount itself.
+  const [couponText, setCouponText] = useState('')
+  const [couponCode, setCouponCode] = useState('')
+  const [couponInfo, setCouponInfo] = useState(null)
+  const [couponError, setCouponError] = useState(null)
+  const [couponBusy, setCouponBusy] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -36,8 +44,71 @@ export default function EventPage() {
     }
   }, [])
 
+  // The code is worth a different number of rupees on a different ticket, so
+  // ask the server again every time the pick or the quantity changes. Only a
+  // wrong code counts against the server's guess limit, so this is free.
+  useEffect(() => {
+    if (!couponCode || !pick) {
+      setCouponInfo(null)
+      return
+    }
+    let alive = true
+    api
+      .checkCoupon({
+        code: couponCode,
+        ...(pick.kind === 'offer'
+          ? { offer: pick.code }
+          : { tier: pick.code, quantity: Number(form.quantity) || 1 }),
+      })
+      .then((info) => {
+        if (!alive) return
+        setCouponInfo(info)
+        setCouponError(null)
+      })
+      .catch((err) => {
+        if (!alive) return
+        // The code does not work on this ticket any more - drop it and say why.
+        setCouponInfo(null)
+        setCouponCode('')
+        setCouponError(err)
+      })
+    return () => {
+      alive = false
+    }
+  }, [couponCode, pick, form.quantity])
+
   function update(field, value) {
     setForm((old) => ({ ...old, [field]: value }))
+  }
+
+  async function applyCoupon() {
+    const typed = couponText.trim()
+    if (!typed || !pick) return
+    setCouponBusy(true)
+    setCouponError(null)
+    try {
+      const info = await api.checkCoupon({
+        code: typed,
+        ...(pick.kind === 'offer'
+          ? { offer: pick.code }
+          : { tier: pick.code, quantity: Number(form.quantity) || 1 }),
+      })
+      setCouponInfo(info)
+      setCouponCode(info.code)
+      setCouponText(info.code)
+    } catch (err) {
+      setCouponError(err)
+      setCouponInfo(null)
+      setCouponCode('')
+    }
+    setCouponBusy(false)
+  }
+
+  function removeCoupon() {
+    setCouponCode('')
+    setCouponText('')
+    setCouponInfo(null)
+    setCouponError(null)
   }
 
   async function submit(submitEvent) {
@@ -52,6 +123,8 @@ export default function EventPage() {
         ...(pick?.kind === 'offer'
           ? { offer: pick.code }
           : { tier: pick?.code, quantity: Number(form.quantity) }),
+        // Only the code travels. The server looks the percentage up itself.
+        ...(couponCode ? { coupon: couponCode } : {}),
       })
       saveLastOrder({ orderId: order.order_id, phone: form.phone.trim() })
       navigate(`/pay/${order.order_id}`)
@@ -93,6 +166,16 @@ export default function EventPage() {
   const coupon = chosenOffer
     ? chosenOffer.food_coupon
     : quantity * (chosenTier?.food_coupon ?? 0)
+
+  // Which ticket type the pick really comes from - an offer's seats come out
+  // of its own type, and that type decides whether a code may be used.
+  const tierOfPick = chosenOffer
+    ? tiers.find((tier) => tier.code === chosenOffer.tier)
+    : chosenTier
+  const couponsAllowed = tierOfPick ? tierOfPick.coupon_allowed !== false : false
+  // Shown only; the server works the real discount out again when ordering.
+  const discount = couponInfo && couponInfo.amount === total ? couponInfo.discount : 0
+  const payable = total - discount
 
   return (
     <Layout>
@@ -283,6 +366,65 @@ export default function EventPage() {
               </div>
             )}
 
+            <div className="field">
+              <label htmlFor="coupon">Coupon code (if you have one)</label>
+              {couponsAllowed ? (
+                couponCode ? (
+                  <div className="coupon-on">
+                    <div>
+                      <strong className="mono">{couponCode}</strong>{' '}
+                      <span className="badge badge--green">
+                        {couponInfo?.percent_off}% off
+                      </span>
+                      <div className="muted small">
+                        {couponInfo?.name} — you save {rupees(discount)}
+                      </div>
+                    </div>
+                    <button type="button" className="btn--ghost btn--small" onClick={removeCoupon}>
+                      Remove
+                    </button>
+                  </div>
+                ) : (
+                  <div className="input-group">
+                    <input
+                      id="coupon"
+                      value={couponText}
+                      placeholder="SAVE10"
+                      autoCapitalize="characters"
+                      maxLength={24}
+                      onChange={(e) =>
+                        setCouponText(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          applyCoupon()
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="btn--ghost"
+                      onClick={applyCoupon}
+                      disabled={couponBusy || !couponText.trim()}
+                    >
+                      {couponBusy ? <Spinner /> : 'Apply'}
+                    </button>
+                  </div>
+                )
+              ) : (
+                <div className="field__hint">
+                  Coupon codes do not work on {tierOfPick?.name ?? 'this ticket'}. They can be
+                  used on the other ticket types.
+                </div>
+              )}
+              {couponError && (
+                <div className="field__hint" style={{ color: 'var(--red)' }}>
+                  {couponError.message}
+                </div>
+              )}
+            </div>
+
             <div className="notice" style={{ marginBottom: 14 }}>
               <div className="row row--between">
                 <span>
@@ -290,8 +432,27 @@ export default function EventPage() {
                     ? `${chosenOffer.name} (${chosenOffer.seats} seats)`
                     : `${quantity} × ${chosenTier?.name ?? 'Ticket'} at ${rupees(chosenTier?.price ?? event.price)}`}
                 </span>
-                <strong className="big">{rupees(total)}</strong>
+                {discount > 0 ? (
+                  <span className="muted">{rupees(total)}</span>
+                ) : (
+                  <strong className="big">{rupees(total)}</strong>
+                )}
               </div>
+              {discount > 0 && (
+                <>
+                  <div className="row row--between" style={{ marginTop: 4, color: 'var(--green)' }}>
+                    <span>Coupon {couponCode}</span>
+                    <span>− {rupees(discount)}</span>
+                  </div>
+                  <div
+                    className="row row--between"
+                    style={{ marginTop: 6, paddingTop: 6, borderTop: '1px solid var(--line)' }}
+                  >
+                    <span>To pay</span>
+                    <strong className="big">{rupees(payable)}</strong>
+                  </div>
+                </>
+              )}
               {coupon > 0 && (
                 <div className="muted small" style={{ marginTop: 6 }}>
                   Includes {rupees(coupon)} to spend at the food stalls.

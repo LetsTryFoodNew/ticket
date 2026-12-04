@@ -92,12 +92,15 @@ LATER_COLUMNS: list[tuple[str, str, str]] = [
     ("orders", "tier_code", "VARCHAR(20)"),
     ("orders", "offer_code", "VARCHAR(30)"),
     ("orders", "food_coupon", "INTEGER DEFAULT 0"),
+    ("orders", "coupon_code", "VARCHAR(24)"),
+    ("orders", "discount", "INTEGER DEFAULT 0"),
 ]
 
 LATER_INDEXES: list[tuple[str, str, str, bool]] = [
     # index name, table, column, unique
     ("ix_orders_source_ref", "orders", "source_ref", True),
     ("ix_orders_tier_code", "orders", "tier_code", False),
+    ("ix_orders_coupon_code", "orders", "coupon_code", False),
 ]
 
 

@@ -450,6 +450,70 @@ separately and tells you which one to raise.
 
 ---
 
+## 5g. Coupon codes
+
+A coupon takes a **percentage off one order**. You make them yourself on the ops page —
+no code change, no restart.
+
+**Make one:** log in as admin → **Coupons** → give it a name (only staff see this), a code
+the buyer types, and a percentage. For example *Launch week* / `SAVE10` / 10%.
+
+**The buyer** types the code in the "Coupon code" box on the booking page and presses
+**Apply**. The saving is shown straight away, and the total updates:
+
+```
+2 × VIP Pass at ₹1,599      ₹3,198
+Coupon SAVE10              − ₹319
+To pay                      ₹2,879
+```
+
+The UPI QR then asks for ₹2,879, so the operator sees that exact amount in the bank app.
+
+### Which tickets a code works on
+
+**Not General Entry.** That is the cheapest ticket, so it is sold without a discount. Codes
+work on Fan Zone, VIP Pass and both offers.
+
+This is a setting, not something written into the code. Each type in `backend/tiers.json`
+has a `coupon_allowed` flag:
+
+```json
+{ "code": "GENERAL", "name": "General Entry", "price": 699, "seats": 1100,
+  "coupon_allowed": false }
+```
+
+Leave it out and codes are allowed. Set it to `false` to bar them. The ops Coupons page
+shows which types currently take a code.
+
+### Rules
+
+| Rule | What happens |
+|---|---|
+| Discount | 1% to 90%. 100% would ask for ₹0, which UPI cannot do. |
+| Rounding | Always **down**, in whole rupees. 10% of ₹1,099 is ₹109, not ₹109.90. |
+| Code | 3–24 letters and numbers. Stored in capitals, so `save10` and `SAVE10` are one code. |
+| Duplicates | Refused by the database, not just by the app. |
+| Wrong code | "This coupon code is not valid." A switched-off code says exactly the same, so nobody can use the box to find out which codes exist. |
+| Guessing | 20 **wrong** codes from one computer per 15 minutes. Checking a code you really have is free. |
+
+### Switching off and deleting
+
+**Switch off** stops new orders using a code. Orders already placed keep the price they were
+told — the rupees are stored on the order, not worked out again later. Changing a code's
+percentage afterwards does not re-price anything.
+
+**Delete** only works on a code nobody has used. A used code can only be switched off, so the
+history of what was charged can still be explained.
+
+### Where you can see what codes cost you
+
+* **Coupons page**: each code shows how many orders used it and the rupees it gave away.
+* **Orders page**: the amount column shows `₹2,879` with `SAVE10 −₹319` under it, and the
+  stats line adds up everything given away on approved orders.
+* **The buyer's email** shows the code and the saving above the amount paid.
+
+---
+
 ## 6. Email
 
 | `EMAIL_MODE` | What happens |

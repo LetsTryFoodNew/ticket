@@ -1,4 +1,4 @@
-"""Database tables: Order, Ticket, Email, ScanLog.
+"""Database tables: Order, Ticket, Coupon, Email, ScanLog.
 
 All datetimes are stored as timezone-aware UTC.
 """
@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -48,6 +48,13 @@ class Order(Base):
     # Rupees of this order's amount that can be spent at the food stalls.
     food_coupon: Mapped[int] = mapped_column(Integer, default=0)
 
+    # Discount code used, and the rupees it took off. `amount` is already the
+    # reduced amount - it is what the buyer pays and what the UPI QR asks for.
+    # Keeping the discount separately is what lets us show "Rs 3,198 - Rs 320"
+    # and add up what the codes have cost.
+    coupon_code: Mapped[str | None] = mapped_column(String(24), nullable=True, index=True)
+    discount: Mapped[int] = mapped_column(Integer, default=0)
+
     utr: Mapped[str | None] = mapped_column(String(12), unique=True, nullable=True)
     utr_attempts: Mapped[int] = mapped_column(Integer, default=0)
 
@@ -69,6 +76,16 @@ class Order(Base):
 
     ticket: Mapped[Ticket | None] = relationship(back_populates="order", uselist=False)
 
+    # Read-only link to the coupon row, so a view can show the coupon's name
+    # without a second query of its own. Joined on the code rather than on an
+    # id, because the code is the natural key and it is what the buyer typed.
+    # viewonly: the order owns `coupon_code`; this never writes.
+    coupon: Mapped[Coupon | None] = relationship(
+        primaryjoin="foreign(Order.coupon_code) == Coupon.code",
+        viewonly=True,
+        lazy="selectin",
+    )
+
 
 class Ticket(Base):
     __tablename__ = "tickets"
@@ -85,6 +102,28 @@ class Ticket(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
 
     order: Mapped[Order] = relationship(back_populates="ticket")
+
+
+class Coupon(Base):
+    """A discount code the admin makes: a percentage off the ticket price.
+
+    Lives in the database, not in tiers.json, because codes are made and
+    switched off while tickets are selling - unlike the prices, which are
+    settled before the sale opens.
+    """
+
+    __tablename__ = "coupons"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    # UNIQUE and always upper case, so "save10" and "SAVE10" are one code and
+    # the database - not the application - is what stops a duplicate.
+    code: Mapped[str] = mapped_column(String(24), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(60))
+    percent_off: Mapped[int] = mapped_column(Integer)   # 1 to 100
+    # Switched off rather than deleted: orders already point at the code.
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by: Mapped[str] = mapped_column(String(40))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
 
 
 class Email(Base):

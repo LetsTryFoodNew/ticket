@@ -8,6 +8,7 @@ read an order, we first expire the old unpaid orders. This is the "lazy expiry".
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from datetime import timedelta
 
 from fastapi import HTTPException, status
@@ -18,6 +19,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.config import settings
 from app.ids import new_order_id
 from app.models import (
+    Coupon,
     ORDER_APPROVED,
     ORDER_AWAITING_PAYMENT,
     ORDER_EXPIRED,
@@ -30,6 +32,8 @@ from app.models import (
 )
 from app.schemas import (
     AdminOrderRow,
+    CouponCheckIn,
+    CouponCheckOut,
     OrderCreate,
     OrderView,
     PaymentOut,
@@ -39,6 +43,7 @@ from app.schemas import (
 )
 from app.tiers import SINGLE_TIER_CODE, Offer, Tier, get_catalogue
 from app.security import ticket_qr_text
+from app.services import coupons as coupons_service
 from app.services import qr
 from app.timeutils import iso_local, now_utc
 
@@ -147,6 +152,10 @@ def order_view(order: Order) -> OrderView:
         tier_name=tier_of(order).name,
         offer_name=offer.name if offer else None,
         food_coupon=order.food_coupon or 0,
+        coupon_code=order.coupon_code,
+        coupon_name=order.coupon.name if order.coupon else None,
+        discount=order.discount or 0,
+        full_amount=order.amount + (order.discount or 0),
         created_at=iso_local(order.created_at) or "",
         expires_at=iso_local(order.expires_at) or "",
         reject_reason=order.reject_reason,
@@ -160,33 +169,99 @@ def order_view(order: Order) -> OrderView:
 # --------------------------------------------------------------------------
 
 
-def price_order(db: Session, data: OrderCreate) -> tuple[Tier, Offer | None, int, int, int]:
-    """Work out type, offer, seats, amount and food coupon. Server side only.
+@dataclass(frozen=True)
+class Priced:
+    """Everything about the money for one order, worked out on the server."""
 
-    Nothing the browser sends about money is used. The browser picks a ticket
-    type or an offer by its code; every rupee comes from tiers.json.
-    """
+    tier: Tier
+    offer: Offer | None
+    seats: int
+    full_amount: int        # before any discount code
+    amount: int             # what the buyer actually pays
+    food_coupon: int
+    coupon: Coupon | None
+    discount: int
+
+
+def pick_tier_and_offer(
+    tier_code: str | None, offer_code: str | None
+) -> tuple[Tier, Offer | None]:
+    """Turn the codes the browser sent into real catalogue entries."""
     catalogue = get_catalogue()
 
-    if data.offer:
-        offer = catalogue.offer(data.offer)
+    if offer_code:
+        offer = catalogue.offer(offer_code)
         if offer is None:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="That offer is not available.",
             )
-        tier = catalogue.tier(offer.tier)
-        return tier, offer, offer.seats, offer.price, offer.food_coupon
+        return catalogue.tier(offer.tier), offer
 
-    if data.tier and not catalogue.has_tier(data.tier):
+    if tier_code and not catalogue.has_tier(tier_code):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="That ticket type is not available.",
         )
+    return catalogue.tier(tier_code), None
 
-    tier = catalogue.tier(data.tier)
-    quantity = data.quantity
-    return tier, None, quantity, quantity * tier.price, quantity * tier.food_coupon
+
+def base_price(tier: Tier, offer: Offer | None, quantity: int) -> tuple[int, int, int]:
+    """Seats, rupees and food coupon before any discount code.
+
+    An offer is one fixed bundle, so its price is for the whole thing.
+    """
+    if offer is not None:
+        return offer.seats, offer.price, offer.food_coupon
+    return quantity, quantity * tier.price, quantity * tier.food_coupon
+
+
+def price_order(db: Session, data: OrderCreate) -> Priced:
+    """Work out type, offer, seats, amount, food coupon and discount.
+
+    Nothing the browser sends about money is used. The browser picks a ticket
+    type or an offer by its code and may name a coupon code; every rupee
+    comes from tiers.json and the coupons table.
+    """
+    tier, offer = pick_tier_and_offer(data.tier, data.offer)
+    seats, full_amount, food_coupon = base_price(tier, offer, data.quantity)
+
+    coupon: Coupon | None = None
+    discount = 0
+    if data.coupon:
+        applied = coupons_service.apply(db, data.coupon, tier, full_amount)
+        coupon, discount = applied.coupon, applied.discount
+
+    return Priced(
+        tier=tier,
+        offer=offer,
+        seats=seats,
+        full_amount=full_amount,
+        amount=full_amount - discount,
+        food_coupon=food_coupon,
+        coupon=coupon,
+        discount=discount,
+    )
+
+
+def quote_coupon(db: Session, data: CouponCheckIn) -> CouponCheckOut:
+    """What a coupon code is worth on the ticket the buyer is looking at.
+
+    Used by the event page so the buyer sees the saving before paying. It
+    does not create or reserve anything, and the percentage still comes from
+    the database - this only tells the browser what the server already knows.
+    """
+    tier, offer = pick_tier_and_offer(data.tier, data.offer)
+    _seats, full_amount, _food = base_price(tier, offer, data.quantity)
+    applied = coupons_service.apply(db, data.code, tier, full_amount)
+    return CouponCheckOut(
+        code=applied.coupon.code,
+        name=applied.coupon.name,
+        percent_off=applied.coupon.percent_off,
+        amount=full_amount,
+        discount=applied.discount,
+        final_amount=applied.final_amount,
+    )
 
 
 def create_order(db: Session, data: OrderCreate) -> Order:
@@ -195,7 +270,9 @@ def create_order(db: Session, data: OrderCreate) -> Order:
     The amount is worked out here from tiers.json. Anything the browser sent
     about money is ignored.
     """
-    tier, offer, quantity, amount, food_coupon = price_order(db, data)
+    priced = price_order(db, data)
+    tier, offer = priced.tier, priced.offer
+    quantity, amount, food_coupon = priced.seats, priced.amount, priced.food_coupon
 
     if quantity > settings.max_tickets_per_order and offer is None:
         raise HTTPException(
@@ -235,6 +312,8 @@ def create_order(db: Session, data: OrderCreate) -> Order:
             tier_code=tier.code,
             offer_code=offer.code if offer else None,
             food_coupon=food_coupon,
+            coupon_code=priced.coupon.code if priced.coupon else None,
+            discount=priced.discount,
             status=ORDER_AWAITING_PAYMENT,
             utr_attempts=0,
             created_at=created,
@@ -248,9 +327,10 @@ def create_order(db: Session, data: OrderCreate) -> Order:
             continue
         db.refresh(order)
         logger.info(
-            "Order %s created: %s x %s%s, Rs.%s",
+            "Order %s created: %s x %s%s, Rs.%s%s",
             order.id, order.quantity, tier.code,
             f" ({offer.code})" if offer else "", order.amount,
+            f" (coupon {priced.coupon.code}, Rs.{priced.discount} off)" if priced.coupon else "",
         )
         return order
 
@@ -365,6 +445,9 @@ def admin_row(order: Order) -> AdminOrderRow:
         tier_name=tier_of(order).name,
         offer_name=(offer_of(order).name if offer_of(order) else None),
         food_coupon=order.food_coupon or 0,
+        coupon_code=order.coupon_code,
+        discount=order.discount or 0,
+        full_amount=order.amount + (order.discount or 0),
         utr=order.utr,
         utr_attempts=order.utr_attempts,
         reject_reason=order.reject_reason,
@@ -450,6 +533,14 @@ def stats(db: Session) -> StatsOut:
         ).scalar_one()
     )
 
+    discount_given = int(
+        db.execute(
+            select(func.coalesce(func.sum(Order.discount), 0)).where(
+                Order.status == ORDER_APPROVED
+            )
+        ).scalar_one()
+    )
+
     catalogue = get_catalogue()
     first_code = catalogue.tiers[0].code
 
@@ -490,5 +581,6 @@ def stats(db: Session) -> StatsOut:
         revenue=revenue,
         checked_in_seats=checked_in,
         food_coupons=coupons,
+        discount_given=discount_given,
         tiers=per_tier,
     )

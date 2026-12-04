@@ -80,21 +80,36 @@ def _my_ticket_link(order: Order) -> str:
 
 
 def build_order_received(order: Order) -> BuiltEmail:
+    discount = order.discount or 0
+    discount_row = (
+        '                  <tr>'
+        '<td style="font-size:14px;color:#71717a;padding:3px 0;">'
+        f"Coupon {order.coupon_code}</td>"
+        '<td style="font-size:15px;color:#16a34a;text-align:right;padding:3px 0;">'
+        f"- {rupees(discount)}</td></tr>"
+        if discount
+        else ""
+    )
     values = {
         "event_name": settings.event_name,
         "order_id": order.id,
         "name": order.name,
         "quantity": str(order.quantity),
+        "discount_row": discount_row,
         "amount_text": rupees(order.amount),
         "utr": order.utr or "-",
         "ticket_link": _my_ticket_link(order),
         "support_contact": settings.support_contact,
     }
     html = _render("order_received.html", **values)
+    saved_line = (
+        f"Coupon {order.coupon_code} saved you {rupees(discount)}.\n" if discount else ""
+    )
     text = (
         f"Hello {order.name},\n\n"
         f"We got your order {order.id} for {order.quantity} ticket(s), "
         f"{rupees(order.amount)}, UTR {order.utr}.\n"
+        f"{saved_line}"
         "We will check your payment and send your ticket within a few hours.\n\n"
         f"See your order: {_my_ticket_link(order)}\n"
         f"Questions? Write to {settings.support_contact}.\n"

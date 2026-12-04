@@ -119,8 +119,27 @@ input:disabled, select:disabled, button:disabled { opacity: 0.55; cursor: not-al
   background: #fafafa;
   color: var(--muted);
 }
+/* The same box on the right, for "% off" after a number. */
+.input-group__suffix {
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-left: 0;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: #fafafa;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
 /* The input must shrink next to the +91 box, or the page gets wider than the phone. */
 .input-group input { flex: 1 1 auto; width: auto; min-width: 0; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+/* With a box on both sides the input keeps square corners. */
+.input-group__prefix + input { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+.input-group input:has(+ .input-group__suffix),
+.input-group__prefix ~ input:has(+ .input-group__suffix) { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+/* A narrow number field, so "% off" does not push past the card. */
+.input-group--short { max-width: 220px; }
 
 /* ---------- buttons ---------- */
 
@@ -184,6 +203,18 @@ button {
   border: 1px solid var(--line);
   background: #fafafa;
 }
+/* The green strip shown on the booking page once a coupon is accepted. */
+.coupon-on {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--green-bg);
+  border: 1px solid #bbf7d0;
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
 .notice--warn { background: #fffbeb; border-color: #fde68a; }
 .notice--green { background: var(--green-bg); border-color: #bbf7d0; }
 

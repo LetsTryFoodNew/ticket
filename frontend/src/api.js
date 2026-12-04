@@ -73,6 +73,14 @@ export const api = {
       method: 'POST',
       body: { phone, utr },
     }),
+  // Asks the server what a discount code is worth. The browser never works
+  // out a discount itself: it only shows what the server says.
+  checkCoupon: ({ code, tier, offer, quantity }) =>
+    request('/api/coupons/check', {
+      method: 'POST',
+      body: { code, tier, offer, quantity },
+      auth: false,
+    }),
   findTicket: (phone, name) =>
     request('/api/find-ticket', { method: 'POST', body: { phone, name }, auth: false }),
   ticketPngUrl: (orderId, phone) =>
@@ -99,6 +107,16 @@ export const api = {
     request(`/api/admin/orders/${orderId}/send-whatsapp`, { method: 'POST' }),
   cancelTicket: (ticketId, reason) =>
     request(`/api/admin/tickets/${ticketId}/cancel`, { method: 'POST', body: { reason } }),
+  coupons: () => request('/api/admin/coupons'),
+  createCoupon: ({ name, code, percent_off }) =>
+    request('/api/admin/coupons', { method: 'POST', body: { name, code, percent_off } }),
+  setCouponActive: (code, active) =>
+    request(`/api/admin/coupons/${encodeURIComponent(code)}/active`, {
+      method: 'POST',
+      body: { active },
+    }),
+  deleteCoupon: (code) =>
+    request(`/api/admin/coupons/${encodeURIComponent(code)}`, { method: 'DELETE' }),
   emails: () => request('/api/admin/emails'),
   email: (id) => request(`/api/admin/emails/${id}`),
   scans: (limit = 50) => request(`/api/admin/scans?limit=${limit}`),

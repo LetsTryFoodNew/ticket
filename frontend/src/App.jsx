@@ -6,6 +6,7 @@ import EventPage from './pages/buyer/EventPage.jsx'
 import FindTicketPage from './pages/buyer/FindTicketPage.jsx'
 import MyTicketPage from './pages/buyer/MyTicketPage.jsx'
 import PayPage from './pages/buyer/PayPage.jsx'
+import CouponsPage from './pages/ops/CouponsPage.jsx'
 import EmailsPage from './pages/ops/EmailsPage.jsx'
 import LoginPage, { homeFor } from './pages/ops/LoginPage.jsx'
 import OrdersPage from './pages/ops/OrdersPage.jsx'
@@ -53,6 +54,14 @@ export default function App() {
         element={
           <RequireStaff>
             <ScannerPage />
+          </RequireStaff>
+        }
+      />
+      <Route
+        path="/ops/coupons"
+        element={
+          <RequireStaff role="admin">
+            <CouponsPage />
           </RequireStaff>
         }
       />

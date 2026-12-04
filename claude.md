@@ -187,6 +187,20 @@ If `TICKET_SECRET` or `JWT_SECRET` is still `change-me`, print a **big warning**
 | cancel_reason | str, nullable | |
 | created_at | datetime (UTC) | |
 
+### `coupons`
+| Column | Type | Notes |
+|---|---|---|
+| id | int, PK | |
+| code | str, **UNIQUE** | what the buyer types, always upper case, 3–24 letters/numbers |
+| name | str | staff label, e.g. "Launch week" |
+| percent_off | int | 1 to 90 |
+| active | bool | switched off instead of deleted once used |
+| created_by | str | staff username |
+| created_at | datetime (UTC) | |
+
+Orders also carry `coupon_code` (nullable) and `discount` (int rupees, default 0).
+`amount` is **already** the reduced amount — it is what the buyer pays and what the UPI QR asks for.
+
 ### `emails` (log of every email — also the demo "outbox")
 | Column | Type | Notes |
 |---|---|---|
@@ -260,6 +274,12 @@ awaiting_payment ──(no UTR within 30 min)──► expired
 10. **The operator must check the amount**, not only the UTR. The approve dialog shows the amount in big text.
 11. Never log passwords or full tokens. Log every scan in `scan_logs`.
 12. CORS: allow only `FRONTEND_URL`.
+13. **Coupons are server-side money too.** The browser sends only the code; the percentage and
+    the rupees off come from the `coupons` table. The discount is rounded **down** to whole
+    rupees. Which ticket types accept a code is `coupon_allowed` in `tiers.json` — General
+    Entry is `false`. The rupees are **stored on the order**, so changing or switching off a
+    code never re-prices an order already placed. An unknown code and a switched-off code give
+    the identical 404, and wrong guesses from one caller are capped.
 
 ---
 
@@ -276,6 +296,7 @@ Errors always look like: `{"detail": "Simple English message."}`
 | POST | `/api/orders` | `{name, email, phone, quantity}` | `{order_id, amount, expires_at, payment: {upi_id, upi_link, upi_qr}}` |
 | GET | `/api/orders/{order_id}?phone=` | – | Order view (below) |
 | POST | `/api/orders/{order_id}/utr` | `{phone, utr}` | Order view (status now `pending`) |
+| POST | `/api/coupons/check` | `{code, tier?, offer?, quantity?}` | `{code, name, percent_off, amount, discount, final_amount}` — read only, makes nothing |
 | GET | `/api/orders/{order_id}/ticket.png?phone=` | – | Ticket PNG download (only when approved) |
 
 **Order view**: `{order_id, status, name, email, quantity, amount, created_at, expires_at, reject_reason, payment, ticket}`
@@ -301,6 +322,10 @@ Errors always look like: `{"detail": "Simple English message."}`
 | POST | `/api/admin/orders/{id}/reject` | `{reason}` | Order. Rejected email goes in the background. |
 | POST | `/api/admin/orders/{id}/resend-ticket` | – | Sends the ticket email again |
 | POST | `/api/admin/tickets/{ticket_id}/cancel` | `{reason}` | Ticket status `cancelled` (for refunds) |
+| GET | `/api/admin/coupons` | – | Every code, with `times_used` and `discount_given` |
+| POST | `/api/admin/coupons` | `{name, code, percent_off}` | New code. Duplicate → 409 |
+| POST | `/api/admin/coupons/{code}/active` | `{active}` | Switch a code on or off |
+| DELETE | `/api/admin/coupons/{code}` | – | Only if never used, else 409 |
 | GET | `/api/admin/emails` | – | List (without HTML) |
 | GET | `/api/admin/emails/{id}` | – | One email with `html_preview` |
 | GET | `/api/admin/scans` | `?limit=50` | Recent scan log |
@@ -412,6 +437,11 @@ Username + password → save token. Admin goes to `/ops/orders`, gate goes to `/
 - Fallback for testing: "Type / paste QR text" input + Check button.
 - Small counter: "Checked in: N seats".
 
+### `/ops/coupons` (admin)
+Make a code (name, code, percent). Table: code, name, discount, times used, rupees given away,
+on/off, who made it. "Switch off" for any code; "Delete" only on a code nobody has used.
+A line at the top names which ticket types currently accept codes.
+
 ### `/ops/emails` (admin)
 List (time, to, subject, kind, status) + preview pane (`<iframe sandbox srcDoc=...>`). "Resend" for failed ticket emails.
 
@@ -470,6 +500,11 @@ Do **one phase at a time**. After each phase:
 16. Buyer `GET` approved order → has `ticket.qr_png`. Wrong phone → 404.
 17. Sold out: when all seats are held, a new order → 400.
 18. Every scan creates one `scan_logs` row.
+19. Coupons: a code takes the right rupees off (rounded down); a code on General Entry → 400 and
+    **no order is created**; an unknown and a switched-off code both → 404 with the same message;
+    `amount`/`discount`/`percent_off` sent by the browser are ignored; switching a code off or
+    changing its percentage leaves orders already placed untouched; a used code cannot be
+    deleted (409); only wrong guesses count against the cap.
 
 ---
 
