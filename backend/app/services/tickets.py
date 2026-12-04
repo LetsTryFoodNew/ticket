@@ -31,6 +31,7 @@ from app.models import (
 from app.schemas import ScanOut
 from app.security import parse_ticket_qr
 from app.services.orders import expire_stale_orders
+from app.tiers import get_catalogue
 from app.timeutils import iso_local, now_utc, pretty_time
 
 logger = logging.getLogger(__name__)
@@ -216,12 +217,15 @@ def scan_ticket(db: Session, qr_text: str, by: str) -> ScanOut:
         order = db.execute(select(Order).where(Order.id == ticket.order_id)).scalar_one()
         _log_scan(db, raw, RESULT_VALID, by, ticket.id)
         logger.info("Ticket %s used at the gate by %s", ticket.id, by)
+        tier = get_catalogue().tier(order.tier_code)
         return ScanOut(
             result=RESULT_VALID,
             message="Valid ticket. Let them in.",
             ticket_id=ticket.id,
             name=order.name,
             seats=ticket.seats,
+            tier_name=tier.name,
+            food_coupon=order.food_coupon or 0,
             used_at=iso_local(used_at),
             scanned_by=by,
         )

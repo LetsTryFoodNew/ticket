@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -156,16 +157,33 @@ def test_dry_run_writes_nothing(tmp_path: Path, db: Session, capsys) -> None:
     assert "only a look" in capsys.readouterr().out
 
 
+def use_catalogue(tmp_path: Path, monkeypatch, seats: int) -> None:
+    """Point the app at a one-type catalogue with this many seats."""
+    from app.tiers import get_catalogue
+
+    path = tmp_path / f"tiers-{seats}.json"
+    path.write_text(
+        json.dumps(
+            {"tiers": [{"code": "GENERAL", "name": "Entry", "price": 500, "seats": seats}],
+             "offers": []}
+        )
+    )
+    monkeypatch.setattr(settings, "tiers_file", str(path), raising=False)
+    get_catalogue.cache_clear()
+
+
 def test_commit_writes_and_refuses_to_overfill_the_venue(
     tmp_path: Path, db: Session, capsys, monkeypatch
 ) -> None:
-    monkeypatch.setattr(settings, "total_seats", 4, raising=False)
+    use_catalogue(tmp_path, monkeypatch, seats=4)
     path = write_csv(tmp_path, GOOD_CSV)      # 6 seats, only 4 exist
     assert import_main([str(path), "--commit"]) == 1
     assert db.query(Order).count() == 0
-    assert "STOP" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "STOP" in out
+    assert "tiers.json" in out          # tells you exactly what to raise
 
-    monkeypatch.setattr(settings, "total_seats", 200, raising=False)
+    use_catalogue(tmp_path, monkeypatch, seats=200)
     assert import_main([str(path), "--commit"]) == 0
     db.expire_all()
     assert db.query(Order).count() == 3

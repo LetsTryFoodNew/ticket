@@ -26,6 +26,7 @@ from app.models import Email, Order, Ticket
 from app.money import rupees
 from app.security import ticket_qr_text
 from app.services import qr
+from app.tiers import get_catalogue
 from app.timeutils import pretty_datetime
 
 logger = logging.getLogger(__name__)
@@ -206,7 +207,13 @@ def send_ticket(db: Session, order: Order, ticket: Ticket) -> bool:
         return False
 
     to_number = to_wa_number(order.phone)
-    png = qr.ticket_png(ticket_qr_text(ticket.id), ticket.id, ticket.seats)
+    png = qr.ticket_png(
+        ticket_qr_text(ticket.id),
+        ticket.id,
+        ticket.seats,
+        tier_name=get_catalogue().tier(order.tier_code).name,
+        food_coupon=order.food_coupon or 0,
+    )
 
     try:
         with httpx.Client(timeout=TIMEOUT_SECONDS) as client:

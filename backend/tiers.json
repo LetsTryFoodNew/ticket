@@ -1,0 +1,51 @@
+{
+  "_comment": "Ticket types and offers for the show. Edit the numbers here, then restart the server. Prices are whole rupees. 'food_coupon' is how much of the price the buyer can spend at the food stalls; 0 means none.",
+
+  "tiers": [
+    {
+      "code": "GENERAL",
+      "name": "General Entry",
+      "price": 699,
+      "seats": 1100,
+      "food_coupon": 0,
+      "blurb": "Standing area. Entry to the show."
+    },
+    {
+      "code": "FANZONE",
+      "name": "Fan Zone",
+      "price": 1099,
+      "seats": 800,
+      "food_coupon": 200,
+      "blurb": "Closer to the stage. Includes a Rs 200 food coupon."
+    },
+    {
+      "code": "VIP",
+      "name": "VIP Pass",
+      "price": 1599,
+      "seats": 300,
+      "food_coupon": 300,
+      "blurb": "Best view, separate entry. Includes a Rs 300 food coupon."
+    }
+  ],
+
+  "offers": [
+    {
+      "code": "COUPLE_VIP",
+      "name": "Couple Entry",
+      "tier": "VIP",
+      "seats": 2,
+      "price": 2599,
+      "food_coupon": 500,
+      "blurb": "Two VIP passes together. Includes a Rs 500 food coupon."
+    },
+    {
+      "code": "FANZONE_5PLUS1",
+      "name": "Combo Offer",
+      "tier": "FANZONE",
+      "seats": 6,
+      "price": 5495,
+      "food_coupon": 1200,
+      "blurb": "Buy 5 Fan Zone tickets, get 1 free. Includes a Rs 1,200 food coupon."
+    }
+  ]
+}

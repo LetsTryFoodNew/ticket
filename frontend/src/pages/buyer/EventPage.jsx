@@ -16,12 +16,20 @@ export default function EventPage() {
   const [form, setForm] = useState(EMPTY_FORM)
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
+  // What the buyer picked: a ticket type, or an offer. The code is all the
+  // server needs - it works out every rupee itself.
+  const [pick, setPick] = useState(null)   // { kind: 'tier' | 'offer', code }
 
   useEffect(() => {
     let alive = true
     api
       .getEvent()
-      .then((data) => alive && setEvent(data))
+      .then((data) => {
+        if (!alive) return
+        setEvent(data)
+        const first = (data.tiers || []).find((tier) => !tier.sold_out)
+        if (first) setPick({ kind: 'tier', code: first.code })
+      })
       .catch((err) => alive && setLoadError(err))
     return () => {
       alive = false
@@ -41,7 +49,9 @@ export default function EventPage() {
         name: form.name.trim(),
         email: form.email.trim(),
         phone: form.phone.trim(),
-        quantity: Number(form.quantity),
+        ...(pick?.kind === 'offer'
+          ? { offer: pick.code }
+          : { tier: pick?.code, quantity: Number(form.quantity) }),
       })
       saveLastOrder({ orderId: order.order_id, phone: form.phone.trim() })
       navigate(`/pay/${order.order_id}`)
@@ -68,8 +78,21 @@ export default function EventPage() {
 
   const soldOut = event.sold_out
   const few = !soldOut && event.seats_left < 20
-  const maxForThisOrder = Math.max(1, Math.min(event.max_per_order, event.seats_left))
-  const total = Number(form.quantity || 0) * event.price
+  const tiers = event.tiers || []
+  const offers = event.offers || []
+
+  const chosenTier = pick?.kind === 'tier' ? tiers.find((t) => t.code === pick.code) : null
+  const chosenOffer = pick?.kind === 'offer' ? offers.find((o) => o.code === pick.code) : null
+
+  const maxForThisOrder = Math.max(
+    1,
+    Math.min(event.max_per_order, chosenTier ? chosenTier.seats_left : event.seats_left),
+  )
+  const quantity = Math.min(Number(form.quantity || 1), maxForThisOrder)
+  const total = chosenOffer ? chosenOffer.price : quantity * (chosenTier?.price ?? event.price)
+  const coupon = chosenOffer
+    ? chosenOffer.food_coupon
+    : quantity * (chosenTier?.food_coupon ?? 0)
 
   return (
     <Layout>
@@ -88,7 +111,9 @@ export default function EventPage() {
             </tr>
             <tr>
               <td>Price</td>
-              <td>{rupees(event.price)} per ticket</td>
+              <td>
+                {tiers.length > 1 ? `From ${rupees(event.price)}` : `${rupees(event.price)} per ticket`}
+              </td>
             </tr>
             <tr>
               <td>Seats left</td>
@@ -105,6 +130,84 @@ export default function EventPage() {
           </tbody>
         </table>
       </div>
+
+      {!soldOut && tiers.length > 1 && (
+        <div className="card">
+          <h2>Choose your ticket</h2>
+          <div className="picker">
+            {tiers.map((tier) => (
+              <button
+                type="button"
+                key={tier.code}
+                className={`pick${pick?.kind === 'tier' && pick.code === tier.code ? ' pick--on' : ''}${tier.sold_out ? ' pick--off' : ''}`}
+                disabled={tier.sold_out}
+                aria-pressed={pick?.kind === 'tier' && pick.code === tier.code}
+                onClick={() => setPick({ kind: 'tier', code: tier.code })}
+              >
+                <div className="row row--between">
+                  <strong>{tier.name}</strong>
+                  <strong className="big">{rupees(tier.price)}</strong>
+                </div>
+                {tier.blurb && <div className="muted small">{tier.blurb}</div>}
+                <div className="row row--between small" style={{ marginTop: 6 }}>
+                  <span className="muted">
+                    {tier.sold_out
+                      ? 'Sold out'
+                      : tier.seats_left < 20
+                        ? `Only ${tier.seats_left} left!`
+                        : `${tier.seats_left} left`}
+                  </span>
+                  {tier.food_coupon > 0 && (
+                    <span className="badge badge--green">
+                      {rupees(tier.food_coupon)} food coupon
+                    </span>
+                  )}
+                </div>
+              </button>
+            ))}
+          </div>
+
+          {offers.length > 0 && (
+            <>
+              <h2 style={{ marginTop: 22 }}>Offers</h2>
+              <div className="picker">
+                {offers.map((offer) => (
+                  <button
+                    type="button"
+                    key={offer.code}
+                    className={`pick${pick?.kind === 'offer' && pick.code === offer.code ? ' pick--on' : ''}${offer.available ? '' : ' pick--off'}`}
+                    disabled={!offer.available}
+                    aria-pressed={pick?.kind === 'offer' && pick.code === offer.code}
+                    onClick={() => setPick({ kind: 'offer', code: offer.code })}
+                  >
+                    <div className="row row--between">
+                      <strong>{offer.name}</strong>
+                      <span>
+                        <s className="muted">{rupees(offer.normal_price)}</s>{' '}
+                        <strong className="big">{rupees(offer.price)}</strong>
+                      </span>
+                    </div>
+                    <div className="muted small">
+                      {offer.seats} × {offer.tier_name}
+                      {offer.blurb ? ` — ${offer.blurb}` : ''}
+                    </div>
+                    <div className="row row--between small" style={{ marginTop: 6 }}>
+                      <span className="badge badge--green">Save {rupees(offer.saving)}</span>
+                      {offer.available ? (
+                        offer.food_coupon > 0 && (
+                          <span className="muted">{rupees(offer.food_coupon)} food coupon</span>
+                        )
+                      ) : (
+                        <span className="muted">Not available</span>
+                      )}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       <div className="card">
         <h2>Book your tickets</h2>
@@ -158,28 +261,42 @@ export default function EventPage() {
               <div className="field__hint">You will need this number to open your ticket.</div>
             </div>
 
-            <div className="field">
-              <label htmlFor="quantity">How many tickets?</label>
-              <select
-                id="quantity"
-                value={form.quantity}
-                onChange={(e) => update('quantity', e.target.value)}
-              >
-                {Array.from({ length: maxForThisOrder }, (_, index) => index + 1).map((n) => (
-                  <option key={n} value={n}>
-                    {n}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {chosenOffer ? (
+              <div className="notice" style={{ marginBottom: 14 }}>
+                <strong>{chosenOffer.name}</strong> — {chosenOffer.seats} ×{' '}
+                {chosenOffer.tier_name}. The number of tickets is fixed for this offer.
+              </div>
+            ) : (
+              <div className="field">
+                <label htmlFor="quantity">How many tickets?</label>
+                <select
+                  id="quantity"
+                  value={quantity}
+                  onChange={(e) => update('quantity', e.target.value)}
+                >
+                  {Array.from({ length: maxForThisOrder }, (_, index) => index + 1).map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div className="notice" style={{ marginBottom: 14 }}>
               <div className="row row--between">
                 <span>
-                  {form.quantity} × {rupees(event.price)}
+                  {chosenOffer
+                    ? `${chosenOffer.name} (${chosenOffer.seats} seats)`
+                    : `${quantity} × ${chosenTier?.name ?? 'Ticket'} at ${rupees(chosenTier?.price ?? event.price)}`}
                 </span>
                 <strong className="big">{rupees(total)}</strong>
               </div>
+              {coupon > 0 && (
+                <div className="muted small" style={{ marginTop: 6 }}>
+                  Includes {rupees(coupon)} to spend at the food stalls.
+                </div>
+              )}
             </div>
 
             <button type="submit" className="btn--block" disabled={busy}>

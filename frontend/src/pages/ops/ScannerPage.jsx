@@ -188,9 +188,17 @@ export default function ScannerPage() {
           {result.result === 'VALID' && (
             <>
               <div className="scan-result__name">{result.name}</div>
+              {result.tier_name && (
+                <div className="scan-result__tier">{result.tier_name.toUpperCase()}</div>
+              )}
               <div className="scan-result__seats">
                 {result.seats} seat{result.seats === 1 ? '' : 's'}
               </div>
+              {result.food_coupon > 0 && (
+                <p style={{ fontSize: 20, margin: '4px 0' }}>
+                  Food coupon: ₹{result.food_coupon.toLocaleString('en-IN')}
+                </p>
+              )}
               <p>Let them in.</p>
             </>
           )}

@@ -40,6 +40,14 @@ class Order(Base):
     amount: Mapped[int] = mapped_column(Integer)  # whole rupees, never float
     status: Mapped[str] = mapped_column(String(20), default=ORDER_AWAITING_PAYMENT, index=True)
 
+    # Which kind of ticket, and which offer (if any) was used. Both are
+    # decided by the server from tiers.json: the browser never sets a price.
+    # NULL on orders made before there were ticket types.
+    tier_code: Mapped[str | None] = mapped_column(String(20), nullable=True, index=True)
+    offer_code: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    # Rupees of this order's amount that can be spent at the food stalls.
+    food_coupon: Mapped[int] = mapped_column(Integer, default=0)
+
     utr: Mapped[str | None] = mapped_column(String(12), unique=True, nullable=True)
     utr_attempts: Mapped[int] = mapped_column(Integer, default=0)
 

@@ -10,6 +10,8 @@ from app.config import settings
 from app.db import get_db
 from app.schemas import (
     EventOut,
+    OfferOut,
+    TierOut,
     FindTicketIn,
     FoundTicketsOut,
     HealthOut,
@@ -23,6 +25,7 @@ from app.services import lookup
 from app.services import mailer
 from app.services import orders as orders_service
 from app.services import qr
+from app.tiers import get_catalogue
 from app.timeutils import iso_local
 
 router = APIRouter(prefix="/api", tags=["public"])
@@ -37,15 +40,54 @@ def health() -> HealthOut:
 @router.get("/event", response_model=EventOut)
 def event(db: Session = Depends(get_db)) -> EventOut:
     """Event details plus how many seats are still free."""
-    left = orders_service.seats_left(db)
+    catalogue = get_catalogue()
+    left_by_tier = {tier.code: orders_service.seats_left(db, tier.code) for tier in catalogue.tiers}
+    total_left = sum(left_by_tier.values())
+
+    tiers = [
+        TierOut(
+            code=tier.code,
+            name=tier.name,
+            price=tier.price,
+            food_coupon=tier.food_coupon,
+            seats=tier.seats,
+            seats_left=left_by_tier[tier.code],
+            sold_out=left_by_tier[tier.code] <= 0,
+            blurb=tier.blurb,
+        )
+        for tier in catalogue.tiers
+    ]
+
+    offers = []
+    for offer in catalogue.offers:
+        tier = catalogue.tier(offer.tier)
+        normal = tier.price * offer.seats
+        offers.append(
+            OfferOut(
+                code=offer.code,
+                name=offer.name,
+                tier=tier.code,
+                tier_name=tier.name,
+                seats=offer.seats,
+                price=offer.price,
+                normal_price=normal,
+                saving=max(0, normal - offer.price),
+                food_coupon=offer.food_coupon,
+                available=left_by_tier[tier.code] >= offer.seats,
+                blurb=offer.blurb,
+            )
+        )
+
     return EventOut(
         name=settings.event_name,
         date=iso_local(settings.event_date) or "",
         venue=settings.event_venue,
-        price=settings.ticket_price,
-        seats_left=left,
+        price=min(tier.price for tier in catalogue.tiers),
+        seats_left=total_left,
         max_per_order=settings.max_tickets_per_order,
-        sold_out=left <= 0,
+        sold_out=total_left <= 0,
+        tiers=tiers,
+        offers=offers,
     )
 
 
@@ -101,7 +143,13 @@ def download_ticket(
             status_code=status.HTTP_409_CONFLICT,
             detail="Your ticket is not ready yet.",
         )
-    image = qr.ticket_png(ticket_qr_text(ticket.id), ticket.id, ticket.seats)
+    image = qr.ticket_png(
+        ticket_qr_text(ticket.id),
+        ticket.id,
+        ticket.seats,
+        tier_name=get_catalogue().tier(order.tier_code).name,
+        food_coupon=order.food_coupon or 0,
+    )
     return Response(
         content=image,
         media_type="image/png",

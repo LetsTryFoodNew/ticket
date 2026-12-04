@@ -1,0 +1,12 @@
+{
+  "_comment": "A small multi-type catalogue for the ticket-type tests. Same shape as the real tiers.json, smaller numbers so sell-out is quick to reach.",
+  "tiers": [
+    { "code": "GENERAL", "name": "General Entry", "price": 699,  "seats": 10, "food_coupon": 0,   "blurb": "Standing" },
+    { "code": "FANZONE", "name": "Fan Zone",      "price": 1099, "seats": 6,  "food_coupon": 200, "blurb": "Closer" },
+    { "code": "VIP",     "name": "VIP Pass",      "price": 1599, "seats": 4,  "food_coupon": 300, "blurb": "Best" }
+  ],
+  "offers": [
+    { "code": "COUPLE_VIP",     "name": "Couple Entry", "tier": "VIP",     "seats": 2, "price": 2599, "food_coupon": 500 },
+    { "code": "FANZONE_5PLUS1", "name": "Combo Offer",  "tier": "FANZONE", "seats": 6, "price": 5495, "food_coupon": 1200 }
+  ]
+}

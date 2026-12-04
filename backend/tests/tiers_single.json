@@ -1,0 +1,7 @@
+{
+  "_comment": "The catalogue the main tests use: one ticket type, matching the old single-price setup, so the engine is tested without the real show's prices leaking in.",
+  "tiers": [
+    { "code": "GENERAL", "name": "Entry", "price": 500, "seats": 200, "food_coupon": 0 }
+  ],
+  "offers": []
+}

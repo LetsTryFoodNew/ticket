@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 
 from app.config import settings
 from app.db import create_all
+from app.tiers import get_catalogue
 from app.routers import admin, auth, gate, public
 
 logging.basicConfig(
@@ -39,13 +40,21 @@ FIELD_MESSAGES = {
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     create_all()
     settings.warn_about_placeholder_secrets()
+    catalogue = get_catalogue()
     logger.info(
-        "Ready: %s | %s seats | Rs.%s per ticket | email mode=%s",
+        "Ready: %s | %s seats | email mode=%s",
         settings.event_name,
-        settings.total_seats,
-        settings.ticket_price,
+        catalogue.total_seats,
         settings.email_mode,
     )
+    for tier in catalogue.tiers:
+        logger.info(
+            "  %-14s Rs.%-6s x %4s seats%s",
+            tier.name, tier.price, tier.seats,
+            f"  (Rs.{tier.food_coupon} food coupon)" if tier.food_coupon else "",
+        )
+    for offer in catalogue.offers:
+        logger.info("  OFFER %-14s %s x %s for Rs.%s", offer.name, offer.seats, offer.tier, offer.price)
     yield
 
 

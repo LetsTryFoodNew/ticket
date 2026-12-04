@@ -28,7 +28,16 @@ from app.models import (
     Order,
     Ticket,
 )
-from app.schemas import AdminOrderRow, OrderCreate, OrderView, PaymentOut, StatsOut, TicketOut
+from app.schemas import (
+    AdminOrderRow,
+    OrderCreate,
+    OrderView,
+    PaymentOut,
+    StatsOut,
+    TicketOut,
+    TierStatsOut,
+)
+from app.tiers import SINGLE_TIER_CODE, Offer, Tier, get_catalogue
 from app.security import ticket_qr_text
 from app.services import qr
 from app.timeutils import iso_local, now_utc
@@ -61,20 +70,35 @@ def expire_stale_orders(db: Session) -> int:
     return count
 
 
-def seats_held(db: Session) -> int:
-    """Seats blocked right now (awaiting payment + pending + approved)."""
-    total = db.execute(
-        select(func.coalesce(func.sum(Order.quantity), 0)).where(
-            Order.status.in_(SEAT_HOLDING_STATUSES)
-        )
-    ).scalar_one()
-    return int(total)
+def seats_held(db: Session, tier_code: str | None = None) -> int:
+    """Seats blocked right now (awaiting payment + pending + approved).
+
+    With a tier code, only that kind of ticket is counted. Each kind has its
+    own block of seats, so selling out Fan Zone must not stop General Entry.
+    """
+    query = select(func.coalesce(func.sum(Order.quantity), 0)).where(
+        Order.status.in_(SEAT_HOLDING_STATUSES)
+    )
+    if tier_code is not None:
+        if tier_code == get_catalogue().tiers[0].code:
+            # Orders made before there were ticket types have no code, and
+            # they belong to the first (cheapest) type.
+            query = query.where(or_(Order.tier_code == tier_code, Order.tier_code.is_(None)))
+        else:
+            query = query.where(Order.tier_code == tier_code)
+    return int(db.execute(query).scalar_one())
 
 
-def seats_left(db: Session) -> int:
+def seats_left(db: Session, tier_code: str | None = None) -> int:
     """Seats a new buyer can still book. Expires old orders first."""
     expire_stale_orders(db)
-    return max(0, settings.total_seats - seats_held(db))
+    catalogue = get_catalogue()
+    if tier_code is None:
+        return sum(
+            max(0, tier.seats - seats_held(db, tier.code)) for tier in catalogue.tiers
+        )
+    tier = catalogue.tier(tier_code)
+    return max(0, tier.seats - seats_held(db, tier.code))
 
 
 # --------------------------------------------------------------------------
@@ -100,8 +124,18 @@ def ticket_block(ticket: Ticket | None) -> TicketOut | None:
     )
 
 
+def tier_of(order: Order) -> Tier:
+    """The ticket type of an order (the first type for older orders)."""
+    return get_catalogue().tier(order.tier_code)
+
+
+def offer_of(order: Order) -> Offer | None:
+    return get_catalogue().offer(order.offer_code)
+
+
 def order_view(order: Order) -> OrderView:
     """Build the buyer's view of an order. Never includes the UTR or phone."""
+    offer = offer_of(order)
     return OrderView(
         order_id=order.id,
         status=order.status,
@@ -109,6 +143,10 @@ def order_view(order: Order) -> OrderView:
         email=order.email,
         quantity=order.quantity,
         amount=order.amount,
+        tier_code=tier_of(order).code,
+        tier_name=tier_of(order).name,
+        offer_name=offer.name if offer else None,
+        food_coupon=order.food_coupon or 0,
         created_at=iso_local(order.created_at) or "",
         expires_at=iso_local(order.expires_at) or "",
         reject_reason=order.reject_reason,
@@ -122,26 +160,68 @@ def order_view(order: Order) -> OrderView:
 # --------------------------------------------------------------------------
 
 
+def price_order(db: Session, data: OrderCreate) -> tuple[Tier, Offer | None, int, int, int]:
+    """Work out type, offer, seats, amount and food coupon. Server side only.
+
+    Nothing the browser sends about money is used. The browser picks a ticket
+    type or an offer by its code; every rupee comes from tiers.json.
+    """
+    catalogue = get_catalogue()
+
+    if data.offer:
+        offer = catalogue.offer(data.offer)
+        if offer is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="That offer is not available.",
+            )
+        tier = catalogue.tier(offer.tier)
+        return tier, offer, offer.seats, offer.price, offer.food_coupon
+
+    if data.tier and not catalogue.has_tier(data.tier):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="That ticket type is not available.",
+        )
+
+    tier = catalogue.tier(data.tier)
+    quantity = data.quantity
+    return tier, None, quantity, quantity * tier.price, quantity * tier.food_coupon
+
+
 def create_order(db: Session, data: OrderCreate) -> Order:
     """Make a new order in `awaiting_payment` and hold the seats.
 
-    The amount is worked out here (quantity x price). Anything the browser
-    sent about money is ignored.
+    The amount is worked out here from tiers.json. Anything the browser sent
+    about money is ignored.
     """
-    left = seats_left(db)
+    tier, offer, quantity, amount, food_coupon = price_order(db, data)
+
+    if quantity > settings.max_tickets_per_order and offer is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"You can buy at most {settings.max_tickets_per_order} tickets at a time.",
+        )
+
+    # With one ticket type, naming it in the message is noise ("Entry is sold
+    # out"). With several, the buyer must know WHICH one ran out.
+    many = len(get_catalogue().tiers) > 1
+    left = seats_left(db, tier.code)
     if left <= 0:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Sorry, all tickets are sold out.",
+            detail=(f"Sorry, {tier.name} is sold out." if many
+                    else "Sorry, all tickets are sold out."),
         )
-    if data.quantity > left:
+    if quantity > left:
+        seat_word = "seat" if left == 1 else "seats"
+        where = f"{tier.name} " if many else ""
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Only {left} seats left.",
+            detail=f"Only {left} {where}{seat_word} left.",
         )
 
     created = now_utc()
-    amount = data.quantity * settings.ticket_price
 
     # Retry in the very unlikely case two random IDs clash.
     for _ in range(5):
@@ -150,8 +230,11 @@ def create_order(db: Session, data: OrderCreate) -> Order:
             name=data.name,
             email=str(data.email),
             phone=data.phone,
-            quantity=data.quantity,
+            quantity=quantity,
             amount=amount,
+            tier_code=tier.code,
+            offer_code=offer.code if offer else None,
+            food_coupon=food_coupon,
             status=ORDER_AWAITING_PAYMENT,
             utr_attempts=0,
             created_at=created,
@@ -164,7 +247,11 @@ def create_order(db: Session, data: OrderCreate) -> Order:
             db.rollback()
             continue
         db.refresh(order)
-        logger.info("Order %s created: %s seat(s), Rs.%s", order.id, order.quantity, order.amount)
+        logger.info(
+            "Order %s created: %s x %s%s, Rs.%s",
+            order.id, order.quantity, tier.code,
+            f" ({offer.code})" if offer else "", order.amount,
+        )
         return order
 
     raise HTTPException(
@@ -274,6 +361,10 @@ def admin_row(order: Order) -> AdminOrderRow:
         phone=order.phone,
         quantity=order.quantity,
         amount=order.amount,
+        tier_code=tier_of(order).code,
+        tier_name=tier_of(order).name,
+        offer_name=(offer_of(order).name if offer_of(order) else None),
+        food_coupon=order.food_coupon or 0,
         utr=order.utr,
         utr_attempts=order.utr_attempts,
         reject_reason=order.reject_reason,
@@ -351,12 +442,53 @@ def stats(db: Session) -> StatsOut:
         ).scalar_one()
     )
 
+    coupons = int(
+        db.execute(
+            select(func.coalesce(func.sum(Order.food_coupon), 0)).where(
+                Order.status == ORDER_APPROVED
+            )
+        ).scalar_one()
+    )
+
+    catalogue = get_catalogue()
+    first_code = catalogue.tiers[0].code
+
+    def for_tier(code: str, *statuses: str, column=Order.quantity) -> int:
+        query = select(func.coalesce(func.sum(column), 0)).where(Order.status.in_(statuses))
+        if code == first_code:
+            query = query.where(or_(Order.tier_code == code, Order.tier_code.is_(None)))
+        else:
+            query = query.where(Order.tier_code == code)
+        return int(db.execute(query).scalar_one())
+
+    per_tier = []
+    for tier in catalogue.tiers:
+        tier_sold = for_tier(tier.code, ORDER_APPROVED)
+        tier_held = for_tier(tier.code, ORDER_AWAITING_PAYMENT, ORDER_PENDING)
+        tier_left = max(0, tier.seats - tier_sold - tier_held)
+        per_tier.append(
+            TierStatsOut(
+                code=tier.code,
+                name=tier.name,
+                price=tier.price,
+                seats=tier.seats,
+                sold_seats=tier_sold,
+                held_seats=tier_held,
+                seats_left=tier_left,
+                revenue=for_tier(tier.code, ORDER_APPROVED, column=Order.amount),
+                sold_out=tier_left <= 0,
+            )
+        )
+
+    total_seats = catalogue.total_seats
     return StatsOut(
-        total_seats=settings.total_seats,
+        total_seats=total_seats,
         sold_seats=sold,
         held_seats=held,
-        seats_left=max(0, settings.total_seats - sold - held),
+        seats_left=sum(row.seats_left for row in per_tier),
         pending_orders=pending_orders,
         revenue=revenue,
         checked_in_seats=checked_in,
+        food_coupons=coupons,
+        tiers=per_tier,
     )

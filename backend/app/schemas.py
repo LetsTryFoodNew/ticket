@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from app.config import settings
 
@@ -16,16 +16,47 @@ class HealthOut(BaseModel):
     ok: bool = True
 
 
+class TierOut(BaseModel):
+    """One kind of ticket on the event page."""
+
+    code: str
+    name: str
+    price: int          # per seat, whole rupees
+    food_coupon: int    # rupees usable at the food stalls, per seat
+    seats: int          # how many exist in total
+    seats_left: int
+    sold_out: bool
+    blurb: str = ""
+
+
+class OfferOut(BaseModel):
+    """A bundle: several seats of one type for one price."""
+
+    code: str
+    name: str
+    tier: str
+    tier_name: str
+    seats: int
+    price: int           # for the whole bundle
+    normal_price: int    # what those seats would cost one by one
+    saving: int
+    food_coupon: int
+    available: bool
+    blurb: str = ""
+
+
 class EventOut(BaseModel):
     """What the buyer sees on the event page."""
 
     name: str
     date: str          # ISO 8601 in IST
     venue: str
-    price: int         # whole rupees
+    price: int         # the cheapest ticket, for "from Rs 699"
     seats_left: int
     max_per_order: int
     sold_out: bool
+    tiers: list[TierOut] = []
+    offers: list[OfferOut] = []
 
 
 class OpsConfigOut(BaseModel):
@@ -93,7 +124,14 @@ class OrderCreate(BaseModel):
     name: str = Field(min_length=2, max_length=60)
     email: EmailStr
     phone: str
-    quantity: int = Field(ge=1)
+    quantity: int = Field(default=1, ge=1)
+    tier: str | None = None     # ticket type code, e.g. "VIP"
+    offer: str | None = None    # offer code; when set, quantity is ignored
+
+    @field_validator("tier", "offer")
+    @classmethod
+    def upper_code(cls, value: str | None) -> str | None:
+        return value.upper() if value else None
 
     @field_validator("phone")
     @classmethod
@@ -107,12 +145,19 @@ class OrderCreate(BaseModel):
             raise ValueError("Enter a 10-digit mobile number starting with 6, 7, 8 or 9.")
         return digits
 
-    @field_validator("quantity")
-    @classmethod
-    def check_quantity(cls, value: int) -> int:
-        if value > settings.max_tickets_per_order:
+    @model_validator(mode="after")
+    def check_quantity(self) -> "OrderCreate":
+        """Cap how many tickets one order may hold.
+
+        An offer is a fixed bundle whose size comes from tiers.json, so the
+        quantity the browser sent is thrown away rather than checked.
+        """
+        if self.offer:
+            self.quantity = 1       # ignored: the offer decides the seats
+            return self
+        if self.quantity > settings.max_tickets_per_order:
             raise ValueError(f"You can buy at most {settings.max_tickets_per_order} tickets.")
-        return value
+        return self
 
 
 class UtrIn(BaseModel):
@@ -153,6 +198,10 @@ class OrderView(BaseModel):
     email: str
     quantity: int
     amount: int
+    tier_code: str | None = None
+    tier_name: str | None = None
+    offer_name: str | None = None
+    food_coupon: int = 0
     created_at: str
     expires_at: str
     reject_reason: str | None = None
@@ -186,6 +235,20 @@ class RejectIn(BaseModel):
     reason: str = Field(min_length=2, max_length=200)
 
 
+class TierStatsOut(BaseModel):
+    """How one ticket type is selling."""
+
+    code: str
+    name: str
+    price: int
+    seats: int
+    sold_seats: int
+    held_seats: int
+    seats_left: int
+    revenue: int
+    sold_out: bool
+
+
 class StatsOut(BaseModel):
     total_seats: int
     sold_seats: int        # seats on approved orders
@@ -194,6 +257,8 @@ class StatsOut(BaseModel):
     pending_orders: int
     revenue: int           # rupees from approved orders
     checked_in_seats: int  # seats already scanned at the gate
+    food_coupons: int = 0  # rupees of food coupons on approved orders
+    tiers: list[TierStatsOut] = []
 
 
 class AdminOrderRow(BaseModel):
@@ -206,6 +271,10 @@ class AdminOrderRow(BaseModel):
     phone: str
     quantity: int
     amount: int
+    tier_code: str | None = None
+    tier_name: str | None = None
+    offer_name: str | None = None
+    food_coupon: int = 0
     utr: str | None = None
     utr_attempts: int = 0
     reject_reason: str | None = None
@@ -262,6 +331,8 @@ class ScanOut(BaseModel):
     ticket_id: str | None = None
     name: str | None = None
     seats: int | None = None
+    tier_name: str | None = None   # gate staff must see VIP vs General
+    food_coupon: int = 0
     used_at: str | None = None
     scanned_by: str | None = None
 

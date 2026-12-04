@@ -32,7 +32,8 @@ class Settings(BaseSettings):
     event_date: datetime = datetime.fromisoformat("2026-12-20T19:00:00+05:30")
     event_venue: str = "Open Air Grounds, New Delhi"
     ticket_price: int = 500
-    total_seats: int = 200
+    total_seats: int = 200          # only used when there is no tiers.json
+    tiers_file: str = "tiers.json"  # ticket types and offers
     max_tickets_per_order: int = 6
     payment_window_minutes: int = 30
     support_contact: str = "support@example.com"

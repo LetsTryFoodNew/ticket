@@ -48,6 +48,9 @@ TEST_ENV = {
     "WHATSAPP_COUNTRY_CODE": "91",
     "WHATSAPP_API_VERSION": "v23.0",
     "WHATSAPP_API_BASE": "https://graph.facebook.com",
+    # The tests bring their own ticket types. Without this they would read
+    # the real tiers.json and break whenever the show's prices change.
+    "TIERS_FILE": str(Path(__file__).resolve().parent / "tiers_single.json"),
 }
 os.environ.update(TEST_ENV)
 
@@ -57,6 +60,16 @@ from sqlalchemy.orm import Session  # noqa: E402
 from app.config import settings  # noqa: E402
 from app.db import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def fresh_catalogue() -> Generator[None, None, None]:
+    """The ticket types are cached, so forget them between tests."""
+    from app.tiers import get_catalogue
+
+    get_catalogue.cache_clear()
+    yield
+    get_catalogue.cache_clear()
 
 
 @pytest.fixture(autouse=True)

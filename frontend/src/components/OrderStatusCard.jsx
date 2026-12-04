@@ -29,6 +29,15 @@ export default function OrderStatusCard({ order, phone, event }) {
               <td>Name</td>
               <td>{order.name}</td>
             </tr>
+            {order.tier_name && (
+              <tr>
+                <td>Ticket type</td>
+                <td>
+                  <strong>{order.tier_name}</strong>
+                  {order.offer_name ? ` (${order.offer_name})` : ''}
+                </td>
+              </tr>
+            )}
             <tr>
               <td>Tickets</td>
               <td>{order.quantity}</td>
@@ -37,6 +46,15 @@ export default function OrderStatusCard({ order, phone, event }) {
               <td>Amount</td>
               <td>{rupees(order.amount)}</td>
             </tr>
+            {order.food_coupon > 0 && (
+              <tr>
+                <td>Food coupon</td>
+                <td>
+                  <span className="badge badge--green">{rupees(order.food_coupon)}</span>{' '}
+                  to spend at the food stalls
+                </td>
+              </tr>
+            )}
             <tr>
               <td>Email</td>
               <td>{order.email}</td>

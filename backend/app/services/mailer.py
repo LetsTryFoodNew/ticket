@@ -32,6 +32,7 @@ from app.models import Order, Ticket
 from app.money import rupees
 from app.security import ticket_qr_text
 from app.services import qr
+from app.tiers import get_catalogue
 from app.timeutils import pretty_datetime
 
 logger = logging.getLogger(__name__)
@@ -111,7 +112,18 @@ def build_order_received(order: Order) -> BuiltEmail:
 def build_ticket(order: Order, ticket: Ticket) -> BuiltEmail:
     qr_text = ticket_qr_text(ticket.id)
     date_text = pretty_datetime(settings.event_date)
+    tier = get_catalogue().tier(order.tier_code)
+    coupon = order.food_coupon or 0
+    tier_line = tier.name if len(get_catalogue().tiers) > 1 else ""
+    coupon_html = (
+        '<p style="margin:4px 0 0;font-size:15px;">'
+        f"Food coupon: Rs {coupon:,} to spend at the food stalls.</p>"
+        if coupon
+        else ""
+    )
     values = {
+        "tier_line": tier_line,
+        "coupon_line": coupon_html,
         "event_name": settings.event_name,
         "event_date_text": date_text,
         "venue": settings.event_venue,
@@ -128,8 +140,10 @@ def build_ticket(order: Order, ticket: Ticket) -> BuiltEmail:
         f"Hello {order.name},\n\n"
         f"Your payment is confirmed. Here is your ticket for {settings.event_name}.\n\n"
         f"Ticket ID: {ticket.id}\n"
-        f"Seats: {ticket.seats}\n"
-        f"When: {date_text}\n"
+        + (f"Ticket type: {tier.name}\n" if tier_line else "")
+        + f"Seats: {ticket.seats}\n"
+        + (f"Food coupon: Rs {coupon:,}\n" if coupon else "")
+        + f"When: {date_text}\n"
         f"Where: {settings.event_venue}\n\n"
         "The QR code is attached to this email. Show it at the gate.\n"
         "It works only once, so please do not share it.\n\n"
@@ -142,7 +156,9 @@ def build_ticket(order: Order, ticket: Ticket) -> BuiltEmail:
         text=text,
         html_preview=html_preview,
         html_send=html_send,
-        attachment=qr.ticket_png(qr_text, ticket.id, ticket.seats),
+        attachment=qr.ticket_png(
+            qr_text, ticket.id, ticket.seats, tier_name=tier_line or None, food_coupon=coupon
+        ),
         attachment_name=f"ticket-{ticket.id}.png",
     )
 

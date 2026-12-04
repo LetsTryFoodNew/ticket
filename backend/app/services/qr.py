@@ -87,7 +87,13 @@ def _font(size: int) -> ImageFont.ImageFont | ImageFont.FreeTypeFont:
         return ImageFont.load_default()
 
 
-def ticket_png(qr_text: str, ticket_id: str, seats: int) -> bytes:
+def ticket_png(
+    qr_text: str,
+    ticket_id: str,
+    seats: int,
+    tier_name: str | None = None,
+    food_coupon: int = 0,
+) -> bytes:
     """The ticket as one PNG: QR code on top, details printed below it.
 
     This is what the buyer downloads and what is attached to the email, so it
@@ -101,14 +107,20 @@ def ticket_png(qr_text: str, ticket_id: str, seats: int) -> bytes:
 
     width = max(qr_size, 520)
     padding = 28
-    lines = [
-        (live_settings.event_name, 30),
+    lines = [(live_settings.event_name, 30)]
+    if tier_name:
+        # The gate and the food stall both read this, so it goes in big text
+        # right under the event name.
+        lines.append((tier_name.upper(), 26))
+    lines += [
         (pretty_datetime(live_settings.event_date), 22),
         (live_settings.event_venue, 20),
         (ticket_id, 26),
         (f"Seats: {seats}", 22),
-        ("Show this QR at the gate. It works only once.", 17),
     ]
+    if food_coupon > 0:
+        lines.append((f"Food coupon: Rs {food_coupon:,}", 22))
+    lines.append(("Show this QR at the gate. It works only once.", 17))
     text_height = sum(size + 12 for _text, size in lines)
     height = padding + qr_size + 18 + text_height + padding
 

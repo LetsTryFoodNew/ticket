@@ -393,6 +393,63 @@ https://<your-site>/find
 
 ---
 
+## 5f. Ticket types and offers
+
+The show sells three kinds of ticket, each with its **own block of seats**, plus two bundle
+offers. All of it lives in one file, `backend/tiers.json`:
+
+| Type | Price | Seats | Food coupon |
+|---|---|---|---|
+| General Entry | ₹699 | 1,100 | — |
+| Fan Zone | ₹1,099 | 800 | ₹200 |
+| VIP Pass | ₹1,599 | 300 | ₹300 |
+| | | **2,200** | at full capacity: **₹21,27,800** |
+
+| Offer | What it is | Normally | Price | Food coupon |
+|---|---|---|---|---|
+| Couple Entry | 2 × VIP Pass | ₹3,198 | **₹2,599** | ₹500 |
+| Combo Offer | 5 Fan Zone + 1 free | ₹6,594 | **₹5,495** | ₹1,200 |
+
+### Changing the prices
+
+Edit `backend/tiers.json` and restart the server. Nothing else needs touching — the buyer
+page, the ops page, the ticket picture, the email and the gate scanner all read from it.
+
+The file is checked when the server starts, and the server **refuses to start** on a mistake
+that would sell tickets wrongly: two types with the same code, a price or seat count of zero,
+a food coupon larger than the price, or an offer pointing at a type that does not exist.
+
+### Each type has its own seats
+
+Selling out Fan Zone does **not** stop General Entry. "Sold out" on the whole event only
+happens when every type is gone. An offer disappears by itself when its type has fewer seats
+left than the bundle needs.
+
+### The price always comes from the server
+
+The browser sends a **code** — `"tier": "VIP"` or `"offer": "COUPLE_VIP"` — never a price.
+Every rupee is worked out from `tiers.json`. An order that also sends `amount: 1` is charged
+the real price; there is a test for exactly that. With an offer, even the quantity the browser
+sends is thrown away, because the bundle decides how many seats it holds.
+
+### Where the type shows up
+
+* **Buyer**: picks a type or an offer on the event page; the total shows the food coupon.
+* **Ticket picture, email and WhatsApp**: the type is printed in big letters under the event
+  name, with the coupon value below the seat count.
+* **Gate scanner**: the result screen shows **VIP PASS** and the coupon, so staff know where to
+  send people without asking.
+* **Ops page**: a table of sold / holding / left / revenue for each type, and a Type column on
+  every order.
+
+### Spreadsheet imports
+
+Add a `tier` (or `type`, `category`, `pass`, `zone`) column to your CSV with `GENERAL`,
+`FANZONE` or `VIP`. Missing means the first type. The importer checks each type's seats
+separately and tells you which one to raise.
+
+---
+
 ## 6. Email
 
 | `EMAIL_MODE` | What happens |
@@ -433,7 +490,7 @@ sending limit (about 500 emails), which is plenty for one show.
 
 ```bash
 cd backend
-pytest                        # 89 tests
+pytest                        # 112 tests
 ```
 
 They cover the whole flow: seats, expiry, UTR rules, approve, reject, emails, WhatsApp, the

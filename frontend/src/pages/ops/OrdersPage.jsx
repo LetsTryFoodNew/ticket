@@ -188,6 +188,54 @@ export default function OrdersPage() {
         <Stat label="Checked in" value={stats?.checked_in_seats} />
       </div>
 
+      {stats?.tiers?.length > 1 && (
+        <div className="card" style={{ marginBottom: 14, padding: 0, overflowX: 'auto' }}>
+          <table className="orders">
+            <thead>
+              <tr>
+                <th>Ticket type</th>
+                <th>Price</th>
+                <th>Sold</th>
+                <th>Holding</th>
+                <th>Left</th>
+                <th>Revenue</th>
+              </tr>
+            </thead>
+            <tbody>
+              {stats.tiers.map((tier) => (
+                <tr key={tier.code}>
+                  <td>
+                    <strong>{tier.name}</strong>
+                    {tier.sold_out && <> <span className="badge badge--red">Sold out</span></>}
+                  </td>
+                  <td>{rupees(tier.price)}</td>
+                  <td>
+                    <strong>{tier.sold_seats}</strong>
+                    <span className="muted"> / {tier.seats}</span>
+                  </td>
+                  <td>{tier.held_seats}</td>
+                  <td>{tier.seats_left}</td>
+                  <td className="amount-cell">{rupees(tier.revenue)}</td>
+                </tr>
+              ))}
+              <tr>
+                <td><strong>All</strong></td>
+                <td />
+                <td><strong>{stats.sold_seats}</strong><span className="muted"> / {stats.total_seats}</span></td>
+                <td>{stats.held_seats}</td>
+                <td>{stats.seats_left}</td>
+                <td className="amount-cell"><strong>{rupees(stats.revenue)}</strong></td>
+              </tr>
+            </tbody>
+          </table>
+          {stats.food_coupons > 0 && (
+            <p className="muted small" style={{ padding: '8px 14px', margin: 0 }}>
+              Food coupons owed on approved orders: <strong>{rupees(stats.food_coupons)}</strong>
+            </p>
+          )}
+        </div>
+      )}
+
       <ErrorBox error={error} />
       {note && (
         <div className="notice notice--green" style={{ marginBottom: 14 }}>
@@ -250,6 +298,7 @@ export default function OrdersPage() {
                 <th>Time</th>
                 <th>Order</th>
                 <th>Buyer</th>
+                <th>Type</th>
                 <th>Qty</th>
                 <th>Amount</th>
                 <th>UTR</th>
@@ -276,6 +325,15 @@ export default function OrdersPage() {
                     {row.name}
                     <div className="muted small">{row.phone}</div>
                     <div className="muted small">{row.email}</div>
+                  </td>
+                  <td>
+                    {row.tier_name || '—'}
+                    {row.offer_name && (
+                      <div className="muted small">{row.offer_name}</div>
+                    )}
+                    {row.food_coupon > 0 && (
+                      <div className="muted small">coupon {rupees(row.food_coupon)}</div>
+                    )}
                   </td>
                   <td>{row.quantity}</td>
                   <td className="amount-cell">{rupees(row.amount)}</td>

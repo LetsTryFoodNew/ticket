@@ -1,0 +1,536 @@
+# AGENTS.md — Concert Ticket System (Dummy / Demo)
+
+## 1. What we are building
+
+A small website to sell tickets for **one concert**.
+
+- The buyer pays with **UPI** by scanning **my own UPI QR**. There is **no payment gateway**.
+- After paying, the buyer types the **12-digit UTR** number.
+- An operator **checks the bank app by hand** and clicks **Approve** or **Reject** on the operations page.
+- On **Approve**, the server **creates a ticket with a signed QR code** and **emails it** to the buyer.
+- At the gate, staff **scan the QR**. Each QR works **only once**. A copy or screenshot is rejected on the second scan.
+
+This is a **dummy / demo system**. Keep it simple. But the **security rules in section 7 are must-follow**.
+
+There are two sides:
+- **Buyer side**: event page, pay page, "My ticket" page.
+- **Operations side**: staff login, orders dashboard (approve / reject), gate scanner, email outbox, scan log.
+
+```
+BUYING (online)
+Buyer form ──► Pays my UPI QR ──► Types UTR ──► Order = pending
+                                                    │
+                       Operator checks bank app ◄───┘
+                          │                │
+                       Approve           Reject
+                          │                │
+          Ticket + signed QR created    "Payment not found" email
+          Ticket email sent
+
+ENTRY (concert day)
+Staff scans QR ──► Server checks signature + status
+                      ├─ first scan  ──► VALID, mark ticket as used
+                      ├─ scan again  ──► ALREADY USED (reject)
+                      └─ fake QR     ──► FAKE (reject)
+```
+
+---
+
+## 2. Tech stack (do not change without asking me)
+
+| Part | Choice |
+|---|---|
+| Backend | Python 3.11+, FastAPI, Uvicorn |
+| Database | SQLite with SQLAlchemy 2.0 (typed `Mapped[...]` style) |
+| Validation / config | Pydantic v2, pydantic-settings |
+| QR images | `qrcode[pil]` (Pillow) |
+| Staff login | PyJWT (Bearer token) |
+| Email | Python stdlib `smtplib` + `email`. Two modes: `outbox` (save only) and `smtp` (really send) |
+| Tests | pytest + FastAPI `TestClient` |
+| Frontend | React + Vite, **JavaScript** (no TypeScript), `react-router-dom` |
+| QR scanner | `html5-qrcode` |
+| Styling | Plain CSS with CSS variables in one `styles.css`. No UI kit, no Tailwind. |
+
+No payment gateway. No paid services. **Ask me before adding any other library.**
+
+---
+
+## 3. Folder structure
+
+```
+concert-tickets/
+├── AGENTS.md
+├── README.md
+├── .gitignore                 # must include .env, *.db, node_modules, .venv
+├── backend/
+│   ├── requirements.txt
+│   ├── .env.example
+│   ├── app/
+│   │   ├── main.py            # FastAPI app, CORS, routers, create tables on startup
+│   │   ├── config.py          # Settings from .env (pydantic-settings)
+│   │   ├── db.py              # engine, SessionLocal, Base, get_db dependency
+│   │   ├── models.py          # Order, Ticket, Email, ScanLog
+│   │   ├── schemas.py         # Pydantic request / response models
+│   │   ├── security.py        # ticket QR signing, JWT tokens, role checks
+│   │   ├── ids.py             # random readable IDs (ORD-..., TKT-...)
+│   │   ├── seed.py            # demo data: python -m app.seed
+│   │   ├── services/
+│   │   │   ├── orders.py      # create order, seats left, expire old orders, submit UTR
+│   │   │   ├── tickets.py     # approve → create ticket, reject, cancel, scan logic
+│   │   │   ├── qr.py          # PNG bytes / data URLs for UPI QR and ticket QR
+│   │   │   └── mailer.py      # build emails, save to outbox or send by SMTP
+│   │   ├── routers/
+│   │   │   ├── public.py      # /api/event, /api/orders/...
+│   │   │   ├── auth.py        # /api/auth/login
+│   │   │   ├── admin.py       # /api/admin/...
+│   │   │   └── gate.py        # /api/gate/scan
+│   │   └── email_templates/   # order_received.html, ticket.html, rejected.html
+│   └── tests/
+│       ├── conftest.py        # fresh temp SQLite DB per test + test settings
+│       └── test_flow.py
+└── frontend/
+    ├── package.json
+    ├── vite.config.js         # proxy /api → http://localhost:8000
+    ├── index.html
+    └── src/
+        ├── main.jsx
+        ├── App.jsx            # all routes
+        ├── api.js             # one fetch wrapper; adds Bearer token on ops calls
+        ├── auth.js            # save / read token, role, username in localStorage
+        ├── format.js          # ₹ money format, IST date/time format
+        ├── styles.css
+        ├── components/        # Layout, StatusBadge, CopyButton, ConfirmDialog, ErrorBox, Spinner
+        └── pages/
+            ├── buyer/         # EventPage.jsx, PayPage.jsx, MyTicketPage.jsx
+            └── ops/           # LoginPage.jsx, OrdersPage.jsx, ScannerPage.jsx, EmailsPage.jsx, ScanLogPage.jsx
+```
+
+---
+
+## 4. Config (`backend/.env.example`)
+
+```env
+# Event
+EVENT_NAME="Sunset Live Concert"
+EVENT_DATE="2026-12-20T19:00:00+05:30"
+EVENT_VENUE="Open Air Grounds, New Delhi"
+TICKET_PRICE=500                 # rupees, whole number
+TOTAL_SEATS=200
+MAX_TICKETS_PER_ORDER=6
+PAYMENT_WINDOW_MINUTES=30        # unpaid orders expire after this
+SUPPORT_CONTACT="support@example.com"
+
+# UPI (my own UPI ID — money comes straight to my bank)
+UPI_ID=yourname@okaxis
+UPI_PAYEE_NAME="Sunset Live"
+
+# Secrets — make long random strings:
+# python -c "import secrets; print(secrets.token_urlsafe(48))"
+TICKET_SECRET=change-me
+JWT_SECRET=change-me
+JWT_HOURS=12
+
+# Staff logins
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=change-me         # can approve / reject / scan / see everything
+GATE_USERNAME=gate
+GATE_PASSWORD=change-me          # can ONLY use the scanner
+
+# Email
+EMAIL_MODE=outbox                # outbox = save only (demo), smtp = really send
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=you@gmail.com
+SMTP_PASSWORD=                   # Gmail "App Password", not the normal password
+EMAIL_FROM="Sunset Live <you@gmail.com>"
+
+# App
+FRONTEND_URL=http://localhost:5173   # for CORS and links inside emails
+DATABASE_URL=sqlite:///./tickets.db
+TIMEZONE=Asia/Kolkata
+```
+
+If `TICKET_SECRET` or `JWT_SECRET` is still `change-me`, print a **big warning** in the logs at startup.
+
+---
+
+## 5. Data model
+
+### `orders`
+| Column | Type | Notes |
+|---|---|---|
+| id | str, PK | e.g. `ORD-7K2M9Q` |
+| name | str | 2–60 characters |
+| email | str | valid email |
+| phone | str | Indian mobile: 10 digits, starts with 6–9 |
+| quantity | int | 1 to `MAX_TICKETS_PER_ORDER` |
+| amount | int | `quantity × TICKET_PRICE` in rupees. **Always calculated on the server.** |
+| status | str | `awaiting_payment` / `pending` / `approved` / `rejected` / `expired` |
+| utr | str, nullable, **UNIQUE** | 12 digits |
+| utr_attempts | int, default 0 | max 5 |
+| reject_reason | str, nullable | |
+| decided_by | str, nullable | staff username |
+| created_at | datetime (UTC) | |
+| expires_at | datetime (UTC) | `created_at + PAYMENT_WINDOW_MINUTES` |
+| utr_submitted_at | datetime, nullable | |
+| decided_at | datetime, nullable | |
+
+### `tickets`
+| Column | Type | Notes |
+|---|---|---|
+| id | str, PK | e.g. `TKT-8F3K-29QX` |
+| order_id | str, FK → orders.id, **UNIQUE** | one ticket per order |
+| seats | int | = order quantity (the group enters together) |
+| status | str | `unused` / `used` / `cancelled` |
+| used_at | datetime, nullable | |
+| scanned_by | str, nullable | staff username |
+| cancel_reason | str, nullable | |
+| created_at | datetime (UTC) | |
+
+### `emails` (log of every email — also the demo "outbox")
+| Column | Type | Notes |
+|---|---|---|
+| id | int, PK | |
+| order_id | str | |
+| to_address | str | |
+| subject | str | |
+| kind | str | `order_received` / `ticket` / `rejected` |
+| html_preview | text | QR as a `data:` URL so it shows in the browser |
+| status | str | `saved` (outbox mode) / `sent` / `failed` |
+| error | str, nullable | |
+| created_at | datetime (UTC) | |
+
+### `scan_logs`
+| Column | Type | Notes |
+|---|---|---|
+| id | int, PK | |
+| raw_text | str | first 200 characters of what was scanned |
+| ticket_id | str, nullable | |
+| result | str | `VALID` / `ALREADY_USED` / `FAKE` / `CANCELLED` |
+| scanned_by | str | |
+| created_at | datetime (UTC) | |
+
+---
+
+## 6. Order status flow
+
+```
+awaiting_payment ──(no UTR within 30 min)──► expired
+      │
+      │ buyer submits UTR
+      ▼
+   pending ──(operator: Reject)──► rejected     → "payment not found" email
+      │
+      │ operator checks bank app → Approve
+      ▼
+   approved → ticket created (unused) → ticket email with QR
+                    │
+                    │ first scan at gate
+                    ▼
+                   used → every next scan = ALREADY_USED
+```
+
+- **Seats held** = quantity of orders in `awaiting_payment` (not expired) + `pending` + `approved`.
+  `seats_left = TOTAL_SEATS − seats held`.
+- **Expiry is lazy**: before counting seats or reading an order, mark every `awaiting_payment` order with `expires_at < now` as `expired`. No background scheduler.
+
+---
+
+## 7. Security rules (MUST follow)
+
+1. **Never trust the client for money.** `amount = quantity × TICKET_PRICE` is calculated on the server. Ignore any price sent by the frontend.
+2. **UTR rules**: exactly 12 digits (`^\d{12}$`). UNIQUE in the database (DB constraint + friendly 409 error: "This UTR is already used for another order."). Max 5 UTR attempts per order.
+3. **Buyer ownership**: to view an order or submit a UTR, the buyer sends the **order ID and the phone number** used in the order. Wrong phone → 404 "Order not found." (do not say which part is wrong).
+4. **Ticket QR content** = `<ticket_id>.<sig>` where `sig = HMAC-SHA256(TICKET_SECRET, ticket_id)` as hex, first 16 characters. Check it with `hmac.compare_digest`. The QR contains **no personal data**.
+5. **IDs are random**, made with the `secrets` module, from the alphabet `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (no 0/O/1/I). Never sequential numbers.
+6. **One-time scan must be atomic** — one SQL statement:
+   ```sql
+   UPDATE tickets SET status='used', used_at=:now, scanned_by=:staff
+   WHERE id=:id AND status='unused'
+   ```
+   rowcount 1 → `VALID`. rowcount 0 → read the ticket and return `ALREADY_USED` (with `used_at`) or `CANCELLED`.
+   **Never** do "read first, then write if unused" in two steps.
+7. **Approve must be atomic too**:
+   `UPDATE orders SET status='approved', ... WHERE id=:id AND status='pending'`. rowcount 0 → 409.
+   A double-click or two operators clicking at the same time must **never** create two tickets. (Also `UNIQUE(order_id)` on tickets.)
+8. **Staff auth**: JWT Bearer token with `role` = `admin` or `gate`, expires after `JWT_HOURS`.
+   `/api/admin/*` needs `admin`. `/api/gate/*` needs `gate` or `admin`.
+   Compare passwords with `hmac.compare_digest`. Wrong login → 401 with a general message.
+9. **Secrets only in `.env`.** `.env` is in `.gitignore`. Only `.env.example` is committed.
+10. **The operator must check the amount**, not only the UTR. The approve dialog shows the amount in big text.
+11. Never log passwords or full tokens. Log every scan in `scan_logs`.
+12. CORS: allow only `FRONTEND_URL`.
+
+---
+
+## 8. Backend API
+
+All JSON. Prefix `/api`. Times are returned as ISO 8601 in IST (`+05:30`).
+Errors always look like: `{"detail": "Simple English message."}`
+
+### Public (buyer)
+| Method | Path | Body / query | Returns |
+|---|---|---|---|
+| GET | `/api/health` | – | `{"ok": true}` |
+| GET | `/api/event` | – | name, date, venue, price, seats_left, max_per_order, sold_out |
+| POST | `/api/orders` | `{name, email, phone, quantity}` | `{order_id, amount, expires_at, payment: {upi_id, upi_link, upi_qr}}` |
+| GET | `/api/orders/{order_id}?phone=` | – | Order view (below) |
+| POST | `/api/orders/{order_id}/utr` | `{phone, utr}` | Order view (status now `pending`) |
+| GET | `/api/orders/{order_id}/ticket.png?phone=` | – | Ticket PNG download (only when approved) |
+
+**Order view**: `{order_id, status, name, email, quantity, amount, created_at, expires_at, reject_reason, payment, ticket}`
+- `payment` = `{upi_id, upi_link, upi_qr}` only when `awaiting_payment`, else `null`.
+- `ticket` = `{ticket_id, seats, status, qr_png}` only when `approved`, else `null`.
+
+**UPI link**: `upi://pay?pa={UPI_ID}&pn={UPI_PAYEE_NAME}&am={amount}.00&cu=INR&tn={order_id}` (URL-encode the values).
+`upi_qr` = PNG data URL of that link.
+
+**Errors**: quantity more than seats left → 400 "Only N seats left."; sold out → 400; expired order → 410 "This order has expired. Please place a new order."; UTR on a non-`awaiting_payment` order → 409; duplicate UTR → 409; too many UTR attempts → 429.
+
+### Auth
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| POST | `/api/auth/login` | `{username, password}` | `{token, role, username}` |
+
+### Admin (role `admin`)
+| Method | Path | Body / query | Returns |
+|---|---|---|---|
+| GET | `/api/admin/stats` | – | total_seats, sold_seats (approved), held_seats (awaiting + pending), seats_left, pending_orders, revenue (sum of approved amounts), checked_in_seats |
+| GET | `/api/admin/orders` | `?status=&q=` | List. `q` searches order ID / name / phone / UTR. Pending = oldest first (first come, first served). Others = newest first. Approved rows include `ticket_id`, `ticket_status`, `qr_text` (for testing the scanner without a camera). |
+| POST | `/api/admin/orders/{id}/approve` | – | Order + ticket. Ticket email goes in the background. |
+| POST | `/api/admin/orders/{id}/reject` | `{reason}` | Order. Rejected email goes in the background. |
+| POST | `/api/admin/orders/{id}/resend-ticket` | – | Sends the ticket email again |
+| POST | `/api/admin/tickets/{ticket_id}/cancel` | `{reason}` | Ticket status `cancelled` (for refunds) |
+| GET | `/api/admin/emails` | – | List (without HTML) |
+| GET | `/api/admin/emails/{id}` | – | One email with `html_preview` |
+| GET | `/api/admin/scans` | `?limit=50` | Recent scan log |
+
+### Gate (role `gate` or `admin`)
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| POST | `/api/gate/scan` | `{qr_text}` | `{result, message, ticket_id?, name?, seats?, used_at?, scanned_by?}` |
+
+**Scan results** (simple English messages):
+| result | message |
+|---|---|
+| `VALID` | "Valid ticket. Let them in." + name + seats |
+| `ALREADY_USED` | "Already used at 7:42 PM (by gate)." |
+| `FAKE` | "Fake or unknown ticket. Do not allow." |
+| `CANCELLED` | "This ticket was cancelled." |
+
+Scan check order: bad format → `FAKE`; wrong signature → `FAKE`; ticket not in DB → `FAKE`; then the atomic update from rule 6.
+
+---
+
+## 9. Emails
+
+- Send in FastAPI `BackgroundTasks` so Approve returns quickly.
+- **Every** email is saved in the `emails` table, in both modes.
+- `EMAIL_MODE=outbox`: do not send. Status = `saved`. The ops "Emails" page shows them (demo mailbox).
+- `EMAIL_MODE=smtp`: send with STARTTLS. Status = `sent`, or `failed` + error text. Failed emails show a "Resend" button.
+- In the **real** email, attach the ticket PNG and show it inline with `cid:` (Gmail blocks `data:` images). In `html_preview` (DB), use a `data:` URL so it shows in the browser.
+- Send `multipart/alternative`: plain text + HTML. Inline CSS only. Mobile friendly. Simple English.
+
+**Templates**
+1. `order_received` (after UTR is submitted)
+   Subject: `We got your order {order_id}`
+   Body: amount, UTR, "We will check your payment and send your ticket within a few hours." + link to My Ticket page.
+2. `ticket` (after Approve)
+   Subject: `Your ticket for {EVENT_NAME} – {date}`
+   Body: name, ticket ID, seats, date, venue, QR image, "Show this QR at the gate. It works only once, so do not share it." + link to My Ticket page. Attach `ticket-{ticket_id}.png`.
+3. `rejected`
+   Subject: `Payment not found for order {order_id}`
+   Body: reason, "If you did pay, contact {SUPPORT_CONTACT} with your UTR number."
+
+**Ticket PNG**: the QR code, with text drawn below it using Pillow: event name, date, ticket ID, "Seats: N".
+
+---
+
+## 10. Frontend — buyer side
+
+All buyer pages are **mobile-first** (max width ~480px, centered).
+
+### `/` — Event page
+- Event card: name, date and time (IST), venue, price, seats left.
+  Show "Only N left!" in red when fewer than 20. When sold out, show "Sold out" and disable the form.
+- Form: name, email, phone (show `+91` before the input), quantity (1 to max).
+- Live total: `2 × ₹500 = ₹1,000`.
+- Submit → `POST /api/orders` → save `{order_id, phone}` in localStorage → go to `/pay/:orderId`.
+
+### `/pay/:orderId` — Pay page
+- **Step 1 — Pay ₹1,000**: big UPI QR, UPI ID with a Copy button, "Open UPI app" button (uses `upi_link`, show only on mobile), countdown "Pay within 29:41".
+- Warning: "Pay the exact amount. A wrong amount means the order will be rejected."
+- **Step 2 — Enter UTR**: 12-digit input (`inputMode="numeric"`, numbers only, max 12).
+- Help box "Where do I find the UTR?":
+  Google Pay → open the payment → "UPI transaction ID".
+  PhonePe → History → open the payment → "UTR".
+  Paytm → payment details → "UPI Ref No.".
+  (Names can change by app version; it is always a 12-digit number.)
+- Submit → success screen: "Order received! We are checking your payment. Your ticket will come to {email}." + link to My Ticket.
+- If the order is expired → message + "Start again" button.
+- If the order is already pending / approved / rejected → show the My Ticket view.
+
+### `/ticket` and `/ticket/:orderId` — My ticket
+- Inputs: order ID + phone (pre-fill from the URL or localStorage).
+- Status card:
+  - `awaiting_payment` → "Payment not done yet" + button to the pay page
+  - `pending` → yellow "We are checking your payment" (auto-refresh every 20 s)
+  - `approved` → big ticket QR, ticket ID, seats, event details, "Download ticket" button (PNG), note "Works only once"
+  - `rejected` → reason + support contact
+  - `expired` → "This order expired" + "Buy again" button
+
+---
+
+## 11. Frontend — operations side
+
+### Access rules
+- No token → go to `/ops/login`.
+- `gate` role can open **only** `/ops/scan`.
+- Any 401 from the API → log out and go to login.
+- Top bar (admin): Orders · Scanner · Emails · Scan log · username (role) · Logout.
+
+### `/ops/login`
+Username + password → save token. Admin goes to `/ops/orders`, gate goes to `/ops/scan`.
+
+### `/ops/orders` (admin)
+- Stats cards on top: Seats sold, Seats left, Pending orders, Revenue (₹), Checked in.
+- Tabs: **Pending** (default, with count badge) · Approved · Rejected · Expired · All. Search box (order ID / name / phone / UTR).
+- Table columns: Time (IST + "5 min ago"), Order ID, Name, Phone, Qty, **Amount (big)**, **UTR (monospace + Copy button)**, Status badge, Actions.
+- Pending row actions: **Approve** (green) and **Reject** (red).
+- **Approve dialog**: "Did you see **₹1,000** with UTR **412345678901** in your bank app?" → [Yes, approve] [Cancel].
+- **Reject dialog**: reason dropdown — "UTR not found in bank", "Amount does not match", "Duplicate payment", "Other" (+ text box).
+- Approved row: ticket ID, checked in yes/no, "Resend ticket", "Cancel ticket", "Copy QR text" (for testing the scanner).
+- Auto-refresh every 15 s.
+
+### `/ops/scan` (gate + admin) — mobile-first
+- Camera scanner with `html5-qrcode`, back camera by default.
+- After a scan: pause the camera, call the API, show a **full-screen colored result**:
+  green `VALID` (name + seats in big text), red `ALREADY_USED` (with time), red `FAKE`, orange `CANCELLED`.
+  Short vibration with `navigator.vibrate` if supported. "Scan next" button + auto-reset after 4 s.
+- Ignore the same QR text again within 3 seconds (the camera reads one QR many times).
+- In React StrictMode the effect runs twice in dev — stop and clear the scanner in the cleanup function so the camera does not start twice.
+- Fallback for testing: "Type / paste QR text" input + Check button.
+- Small counter: "Checked in: N seats".
+
+### `/ops/emails` (admin)
+List (time, to, subject, kind, status) + preview pane (`<iframe sandbox srcDoc=...>`). "Resend" for failed ticket emails.
+
+### `/ops/scans` (admin)
+Last 50 scans: time, ticket ID, result (colored), scanned by.
+
+---
+
+## 12. UI and text style
+
+- **Simple English everywhere.** Short sentences. No technical words on buyer pages.
+- Money: `₹1,000` (`en-IN` format). Time: IST, e.g. "20 Dec 2026, 7:00 PM".
+- Colors: green = approved / valid, yellow = pending, red = rejected / fake / already used, grey = expired.
+- Every button shows a loading state. Every error is shown in a red box with the API `detail` message.
+- Inputs have labels. Buttons have text. Good contrast. Big tap targets on mobile.
+
+---
+
+## 13. Build plan — work phase by phase
+
+Do **one phase at a time**. After each phase:
+1. Run the tests.
+2. Tell me in simple English what you built and how I can try it.
+3. **Wait for my "ok"** before starting the next phase.
+
+| Phase | What to build |
+|---|---|
+| 1 | Backend base: `config`, `db`, `models`, `ids`, `/api/health`, `/api/event`, pytest setup with a temp DB |
+| 2 | Buyer order API: create order, UPI link + QR, submit UTR, get order, lazy expiry, seat counting |
+| 3 | Staff login + admin API: login (JWT + roles), orders list, approve (ticket + signed QR), reject, stats |
+| 4 | Emails: templates, outbox + smtp modes, background sending, resend, emails API, ticket PNG |
+| 5 | Gate scan API + scan log + cancel ticket. **All tests in section 14 pass.** |
+| 6 | Frontend setup (Vite + router + `api.js` + styles) and buyer pages |
+| 7 | Frontend operations pages |
+| 8 | Seed data (`python -m app.seed`), `README.md` with run steps, final check using the demo script (section 15) |
+
+---
+
+## 14. Tests that must pass (`backend/tests/`)
+
+1. `GET /api/event` on an empty DB → `seats_left == TOTAL_SEATS`.
+2. Create order → status `awaiting_payment`, `amount == quantity × price`, ID matches `^ORD-[A-Z2-9]{6}$`, `upi_link` contains `am=1000.00` and `tn=ORD-...`.
+3. Sending `amount: 1` in the create body is ignored (amount still correct).
+4. Quantity 0 or more than max → 422. Quantity more than seats left → 400.
+5. Bad phone or bad email → 422.
+6. Submit UTR: not 12 digits → 422; wrong phone → 404; correct → `pending` + one `order_received` email row.
+7. Same UTR on a second order → 409.
+8. Expired order (set `expires_at` in the past) → UTR submit 410, and its seats count as free again.
+9. Admin endpoint: no token → 401; gate token → 403; admin token → 200.
+10. Approve pending → `approved`, exactly 1 ticket, 1 `ticket` email row. Approve again → 409, still exactly 1 ticket.
+11. Approve an order that is `awaiting_payment` or `rejected` → 409.
+12. Reject → `rejected` + reason + `rejected` email row; no ticket created.
+13. Scan valid QR → `VALID` with name and seats. Scan the same QR again → `ALREADY_USED` with `used_at`.
+14. QR with a changed signature → `FAKE`. Random text → `FAKE`. Correctly signed but unknown ticket ID → `FAKE`.
+15. Cancelled ticket → `CANCELLED`.
+16. Buyer `GET` approved order → has `ticket.qr_png`. Wrong phone → 404.
+17. Sold out: when all seats are held, a new order → 400.
+18. Every scan creates one `scan_logs` row.
+
+---
+
+## 15. Manual demo script
+
+1. Start backend and frontend (section 16) with `EMAIL_MODE=outbox`.
+2. Open `http://localhost:5173` → buy 2 tickets.
+3. Pay page shows a QR for ₹1,000 → type the dummy UTR `412345678901` → submit.
+4. Open `http://localhost:5173/ops/login` → log in as admin → **Pending** tab shows the order → **Approve**.
+5. **Emails** page → the ticket email with QR is there.
+6. **My ticket** page (order ID + phone) → the QR is shown.
+7. **Scanner** page → paste the QR text (from "Copy QR text") or scan with the camera → green **VALID**.
+   Scan again → red **ALREADY USED**.
+8. Place a new order and use the same UTR → error "This UTR is already used for another order."
+
+---
+
+## 16. Commands
+
+```bash
+# Backend
+cd backend
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env               # Windows: copy .env.example .env   — then edit values
+uvicorn app.main:app --reload --port 8000
+pytest -q
+python -m app.seed                 # optional demo data
+
+# Frontend
+cd frontend
+npm install
+npm run dev                        # http://localhost:5173
+```
+
+- API docs: `http://localhost:8000/docs`
+- Vite proxies `/api` to `http://localhost:8000`, so the frontend calls `/api/...` with no CORS problems in dev.
+- **Phone camera**: the camera works only on `https` or `localhost`. To test the scanner on a real phone, run a tunnel to port 5173 (for example `cloudflared tunnel --url http://localhost:5173`) and add the tunnel host to Vite `server.allowedHosts`.
+
+---
+
+## 17. Coding rules
+
+- Python: type hints everywhere. Business logic in `services/`. Routers stay thin.
+- One DB session per request via `get_db`. Commit once per action.
+- All datetimes stored as timezone-aware **UTC**. Convert to IST only for display and emails.
+- Money = **integer rupees**. Never float.
+- Use `logging`, not `print`.
+- All "mark order as paid" logic lives in **one** function: `services/tickets.py::approve_order(db, order_id, by)`. (Later a payment gateway webhook can call the same function.)
+- Frontend: function components + hooks. All fetch calls go through `api.js`. No global state library.
+- Code must work on **Windows, macOS and Linux** (use `pathlib`, no shell-only tricks).
+- Keep it simple — this is a demo. Do not over-engineer. Ask before adding libraries.
+
+---
+
+## 18. Not now (later ideas — do NOT build these now)
+
+- Payment gateway (Razorpay / Cashfree) with webhook for auto-approve
+- Sending tickets on WhatsApp
+- One QR per seat (separate ticket for each person)
+- Offline gate scanning
+- Refund flow
+- Postgres + HTTPS hosting for real use

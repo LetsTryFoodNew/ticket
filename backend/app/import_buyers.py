@@ -39,6 +39,7 @@ from app.db import SessionLocal, create_all
 from app.ids import new_order_id, new_ticket_id
 from app.models import ORDER_APPROVED, Order, Ticket
 from app.services import orders as orders_service
+from app.tiers import get_catalogue
 from app.timeutils import now_utc
 
 HEADERS = {
@@ -49,6 +50,7 @@ HEADERS = {
     "amount": ("amount", "paid", "price", "total", "amount paid"),
     "utr": ("utr", "utr number", "transaction id", "txn id", "reference no", "payment id"),
     "ref": ("ref", "reference", "booking id", "order id", "id", "sr no", "s no"),
+    "tier": ("tier", "type", "ticket type", "category", "pass", "pass type", "zone"),
 }
 
 PHONE_RE = re.compile(r"^[6-9]\d{9}$")
@@ -66,6 +68,8 @@ class Row:
     amount: int
     utr: str | None
     ref: str
+    tier_code: str
+    food_coupon: int
 
 
 @dataclass
@@ -78,6 +82,12 @@ class Report:
     def seats(self) -> int:
         return sum(row.quantity for row in self.good)
 
+    def seats_by_tier(self) -> dict[str, int]:
+        counted: dict[str, int] = {}
+        for row in self.good:
+            counted[row.tier_code] = counted.get(row.tier_code, 0) + row.quantity
+        return counted
+
 
 def tidy_phone(value: str) -> str:
     digits = re.sub(r"\D", "", value or "")
@@ -86,6 +96,23 @@ def tidy_phone(value: str) -> str:
             digits = digits[len(prefix):]
             break
     return digits
+
+
+def match_tier(text: str):
+    """Find the ticket type a spreadsheet cell means. Forgiving about spelling."""
+    catalogue = get_catalogue()
+    tidy = re.sub(r"[^a-z0-9]", "", (text or "").lower())
+    if not tidy:
+        return catalogue.tiers[0]
+    for tier in catalogue.tiers:
+        if tidy in (re.sub(r"[^a-z0-9]", "", tier.code.lower()),
+                    re.sub(r"[^a-z0-9]", "", tier.name.lower())):
+            return tier
+    for tier in catalogue.tiers:   # "vip pass", "fan", "general entry 2"
+        short = re.sub(r"[^a-z0-9]", "", tier.code.lower())
+        if short and short in tidy:
+            return tier
+    return None
 
 
 def map_headers(fieldnames: list[str] | None) -> dict[str, str]:
@@ -146,6 +173,12 @@ def read_file(path: Path, db: Session) -> Report:
             if quantity < 1:
                 problems.append("quantity must be at least 1")
 
+            tier = match_tier(value("tier"))
+            if tier is None:
+                names = ", ".join(t.code for t in get_catalogue().tiers)
+                problems.append(f"ticket type '{value('tier')}' is not one of: {names}")
+                tier = get_catalogue().tiers[0]
+
             amount_text = value("amount")
             if amount_text:
                 try:
@@ -154,7 +187,7 @@ def read_file(path: Path, db: Session) -> Report:
                     amount = 0
                     problems.append(f"amount '{amount_text}' is not a number")
             else:
-                amount = settings.ticket_price * max(quantity, 0)
+                amount = tier.price * max(quantity, 0)
 
             utr = re.sub(r"\s", "", value("utr")) or None
             if utr and not UTR_RE.match(utr):
@@ -173,7 +206,11 @@ def read_file(path: Path, db: Session) -> Report:
                 continue
 
             report.good.append(
-                Row(line, name[:60], phone, email[:255], quantity, amount, utr, ref[:80])
+                Row(
+                    line, name[:60], phone, email[:255], quantity, amount, utr, ref[:80],
+                    tier_code=tier.code,
+                    food_coupon=tier.food_coupon * max(quantity, 0),
+                )
             )
 
     return report
@@ -199,6 +236,8 @@ def write_rows(db: Session, rows: list[Row]) -> list[tuple[str, str]]:
             phone=row.phone,
             quantity=row.quantity,
             amount=row.amount,
+            tier_code=row.tier_code,
+            food_coupon=row.food_coupon,
             status=ORDER_APPROVED,
             utr=utr,
             source_ref=row.ref,
@@ -253,13 +292,25 @@ def main(argv: list[str]) -> int:
         if report.problems:
             print()
 
-        free = orders_service.seats_left(db)
-        print(f"Seats free now: {free} of {settings.total_seats}")
-        if report.seats > free:
+        catalogue = get_catalogue()
+        wanted = report.seats_by_tier()
+        over = []
+        print("Seats:")
+        for tier in catalogue.tiers:
+            free = orders_service.seats_left(db, tier.code)
+            need = wanted.get(tier.code, 0)
+            flag = "  <-- NOT ENOUGH" if need > free else ""
+            print(f"  {tier.name:16} file needs {need:5}   free now {free:5} of {tier.seats:5}{flag}")
+            if need > free:
+                over.append((tier, need, free))
+
+        if over:
             print()
-            print(f"STOP: this file needs {report.seats} seats but only {free} are free.")
-            print(f"Raise TOTAL_SEATS to at least {settings.total_seats + report.seats - free}")
-            print("and run this again.")
+            print("STOP: the file needs more seats than are free.")
+            for tier, need, free in over:
+                print(f"  {tier.name}: raise its \"seats\" in tiers.json to at least "
+                      f"{tier.seats + need - free}")
+            print("Nothing has been written.")
             return 1
 
         if report.problems:
@@ -275,7 +326,9 @@ def main(argv: list[str]) -> int:
             print()
             print("This was only a look. Examples of what would be made:")
             for row in report.good[:5]:
-                print(f"  {row.name}  {row.phone}  {row.email}  x{row.quantity}  Rs {row.amount}")
+                coupon = f"  coupon Rs {row.food_coupon}" if row.food_coupon else ""
+                print(f"  {row.name}  {row.phone}  {row.email}  "
+                      f"{row.tier_code} x{row.quantity}  Rs {row.amount}{coupon}")
             print()
             print(f"Run it for real:  python -m app.import_buyers {path} --commit")
             return 0
