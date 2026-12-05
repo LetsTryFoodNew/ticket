@@ -5,7 +5,7 @@ import { saveLastOrder } from '../../auth.js'
 import ErrorBox from '../../components/ErrorBox.jsx'
 import Layout from '../../components/Layout.jsx'
 import Spinner, { Loading } from '../../components/Spinner.jsx'
-import { dateTime, rupees } from '../../format.js'
+import { longDate, posterTime, rupees } from '../../format.js'
 
 const EMPTY_FORM = { name: '', email: '', phone: '', quantity: 1 }
 
@@ -179,43 +179,59 @@ export default function EventPage() {
 
   return (
     <Layout>
-      <div className="card">
-        <div className="brand">Live concert</div>
-        <h1>{event.name}</h1>
-        <table className="detail-list">
-          <tbody>
-            <tr>
-              <td>Date and time</td>
-              <td>{dateTime(event.date)}</td>
-            </tr>
-            <tr>
-              <td>Place</td>
-              <td>{event.venue}</td>
-            </tr>
-            <tr>
-              <td>Price</td>
-              <td>
-                {tiers.length > 1 ? `From ${rupees(event.price)}` : `${rupees(event.price)} per ticket`}
-              </td>
-            </tr>
-            <tr>
-              <td>Seats left</td>
-              <td>
-                {soldOut ? (
-                  <span className="badge badge--red">Sold out</span>
-                ) : few ? (
-                  <span style={{ color: 'var(--red)' }}>Only {event.seats_left} left!</span>
-                ) : (
-                  event.seats_left
-                )}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      {/* The poster. One show, so the page opens with it rather than with a form. */}
+      <header className="poster">
+        {event.presenter && (
+          <div className="poster__presenter">Presented by {event.presenter}</div>
+        )}
+        <h1 className="poster__title">{event.name}</h1>
+        {event.subtitle && <div className="poster__subtitle">{event.subtitle}</div>}
+
+        <div className="poster__rule" />
+
+        <dl className="poster__meta">
+          <div>
+            <dt>Date</dt>
+            <dd>{longDate(event.date)}</dd>
+          </div>
+          <div>
+            <dt>Time</dt>
+            <dd>
+              {posterTime(event.date)}
+              {event.time_note ? ` ${event.time_note}` : ''}
+            </dd>
+          </div>
+          <div>
+            <dt>Venue</dt>
+            <dd>{event.venue}</dd>
+          </div>
+        </dl>
+
+        <div className="poster__foot">
+          <div>
+            <div className="poster__price">
+              {tiers.length > 1 ? `Tickets from ${rupees(event.price)}` : rupees(event.price)}
+            </div>
+            <div className="poster__seats">
+              {soldOut ? (
+                <span className="badge badge--red">Sold out</span>
+              ) : few ? (
+                <strong className="poster__few">Only {event.seats_left} tickets left!</strong>
+              ) : (
+                `${event.seats_left} tickets left`
+              )}
+            </div>
+          </div>
+          {!soldOut && (
+            <a className="poster__cta" href="#book">
+              Book now
+            </a>
+          )}
+        </div>
+      </header>
 
       {!soldOut && tiers.length > 1 && (
-        <div className="card">
+        <div className="card" id="book">
           <h2>Choose your ticket</h2>
           <div className="picker">
             {tiers.map((tier) => (
@@ -292,7 +308,7 @@ export default function EventPage() {
         </div>
       )}
 
-      <div className="card">
+      <div className="card" id={tiers.length > 1 ? undefined : 'book'}>
         <h2>Book your tickets</h2>
         {soldOut ? (
           <div className="notice">

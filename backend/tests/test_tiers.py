@@ -316,3 +316,29 @@ def test_the_ticket_email_names_the_type_and_coupon(client: TestClient, db: Sess
     assert "VIP Pass" in body["html_preview"]
     assert "2,599" in body["html_preview"] or "Food coupon" in body["html_preview"]
     assert "500" in body["html_preview"]
+
+
+def test_a_long_venue_does_not_run_off_the_ticket(client: TestClient, monkeypatch) -> None:
+    """The venue is different for every show, so it must wrap, not overflow."""
+    from PIL import Image
+    from io import BytesIO
+    from app.services import qr as qr_service
+
+    monkeypatch.setattr(
+        settings, "event_venue",
+        "Shree Ram Garden, Near Ganna Shodh Parishad, Reti Road, Shahjahanpur, Uttar Pradesh",
+        raising=False,
+    )
+    order_id = buy(client, tier="VIP", quantity=1).json()["order_id"]
+    approve(client, order_id)
+
+    response = client.get(f"/api/orders/{order_id}/ticket.png?phone={BUYER['phone']}")
+    assert response.status_code == 200
+    picture = Image.open(BytesIO(response.content))
+
+    # Nothing is drawn in the left or right margin: those columns stay white.
+    pixels = picture.convert("RGB").load()
+    margin = 20
+    for x in (margin // 2, picture.width - 1 - margin // 2):
+        column = {pixels[x, y] for y in range(4, picture.height - 4)}
+        assert column == {(255, 255, 255)}, f"ink found in the margin at x={x}"

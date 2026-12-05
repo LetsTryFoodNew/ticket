@@ -37,20 +37,24 @@ appear in the repository.
 
 | Key | Example | Notes |
 |---|---|---|
-| `EVENT_NAME` | `Sunset Live Concert` | |
+| `EVENT_NAME` | `Ajay Hooda Live Concert` | |
+| `EVENT_SUBTITLE` | `With Raga Ki Sufi Shaam` | second line on the poster; may be empty |
+| `EVENT_PRESENTER` | `Arambh Group` | shown as "Presented by ..."; may be empty |
+| `EVENT_TIME_NOTE` | `Onwards` | after the time: "7:00 PM Onwards"; may be empty |
+| `EVENT_CITY` | `Shahjahanpur` | short place name; may be empty |
 | `EVENT_DATE` | `2026-12-20T19:00:00+05:30` | keep the `+05:30` |
 | `EVENT_VENUE` | `Open Air Grounds, New Delhi` | |
 | `TICKET_PRICE` | `500` | whole rupees |
 | `TOTAL_SEATS` | `1500` | the real number for your show |
 | `UPI_ID` | `8851951492@ptyes` | money lands here |
-| `UPI_PAYEE_NAME` | `Sunset Live` | shown in the buyer's UPI app |
+| `UPI_PAYEE_NAME` | `Arambh Group` | shown in the buyer's UPI app |
 | `SUPPORT_CONTACT` | your email or phone | printed on every page |
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD` | **pick a long password** | can approve money |
 | `GATE_USERNAME` / `GATE_PASSWORD` | a different one | scanner only |
 | `SMTP_HOST` | `smtp.gmail.com` | |
 | `SMTP_USER` | `you@gmail.com` | |
 | `SMTP_PASSWORD` | the 16-letter app password | no spaces |
-| `EMAIL_FROM` | `Sunset Live <you@gmail.com>` | |
+| `EMAIL_FROM` | `Ajay Hooda Live <you@gmail.com>` | |
 | `FRONTEND_URL` | `https://letstry-ticket-web.onrender.com` | **after** the website's first deploy |
 | `WHATSAPP_*` | leave blank for now | see README section 5c |
 

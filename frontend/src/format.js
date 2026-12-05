@@ -35,6 +35,26 @@ export function dateTime(value) {
   return dateFormatter.format(new Date(value)).replace(',', ',')
 }
 
+const longDateFormatter = new Intl.DateTimeFormat('en-IN', {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'Asia/Kolkata',
+})
+
+/** "2026-12-25T19:00:00+05:30" -> "Friday, 25 December 2026" */
+export function longDate(value) {
+  if (!value) return ''
+  return longDateFormatter.format(new Date(value))
+}
+
+/** Only the time, in capitals for the poster: "7:00 PM" */
+export function posterTime(value) {
+  if (!value) return ''
+  return timeFormatter.format(new Date(value)).replace(/\b(am|pm)\b/i, (m) => m.toUpperCase())
+}
+
 /** Only the clock time, e.g. "7:42 pm" */
 export function clockTime(value) {
   if (!value) return ''

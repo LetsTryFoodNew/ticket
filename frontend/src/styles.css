@@ -141,6 +141,101 @@ input:disabled, select:disabled, button:disabled { opacity: 0.55; cursor: not-al
 /* A narrow number field, so "% off" does not push past the card. */
 .input-group--short { max-width: 220px; }
 
+/* ---------- the poster (top of the booking page) ----------
+   One show, so the page opens with the event itself rather than a form.
+   Dark card, because a concert poster is not a data table. */
+
+.poster {
+  position: relative;
+  overflow: hidden;
+  background: var(--text);
+  background-image:
+    radial-gradient(90% 120% at 12% 0%, rgba(234, 88, 12, 0.42) 0%, rgba(234, 88, 12, 0) 58%),
+    radial-gradient(80% 120% at 92% 8%, rgba(139, 92, 246, 0.34) 0%, rgba(139, 92, 246, 0) 56%);
+  color: #fff;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 26px 20px 20px;
+  margin: 0 0 16px;
+}
+
+.poster__presenter {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.72);
+  margin-bottom: 12px;
+}
+
+.poster__title {
+  font-size: 34px;
+  line-height: 1.08;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  margin: 0;
+  text-wrap: balance;
+}
+
+.poster__subtitle {
+  margin-top: 8px;
+  font-size: 16px;
+  font-style: italic;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.poster__rule {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.18);
+  margin: 18px 0 14px;
+}
+
+.poster__meta { margin: 0; display: grid; gap: 11px; }
+.poster__meta div { display: grid; grid-template-columns: 58px 1fr; gap: 10px; align-items: baseline; }
+.poster__meta dt {
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.6);
+}
+.poster__meta dd { margin: 0; font-size: 15px; font-weight: 600; }
+
+.poster__foot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.18);
+}
+.poster__price { font-size: 19px; font-weight: 700; }
+.poster__seats { font-size: 13px; color: rgba(255, 255, 255, 0.72); margin-top: 2px; }
+.poster__few { color: #fda4af; }
+
+/* A link that looks like the main button, so "Book now" matches the form. */
+.poster__cta {
+  flex: 0 0 auto;
+  background: #fff;
+  color: var(--text);
+  text-decoration: none;
+  font-weight: 700;
+  font-size: 15px;
+  padding: 12px 20px;
+  border-radius: var(--radius-sm);
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+.poster__cta:hover { background: #f4f4f5; }
+
+/* Jumping to #book should not hide the heading under the top of the screen. */
+#book { scroll-margin-top: 14px; }
+
+@media (min-width: 420px) {
+  .poster { padding: 32px 26px 22px; }
+  .poster__title { font-size: 40px; }
+}
+
 /* ---------- buttons ---------- */
 
 button {

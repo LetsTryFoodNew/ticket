@@ -28,9 +28,17 @@ class Settings(BaseSettings):
     )
 
     # Event
-    event_name: str = "Sunset Live Concert"
-    event_date: datetime = datetime.fromisoformat("2026-12-20T19:00:00+05:30")
-    event_venue: str = "Open Air Grounds, New Delhi"
+    event_name: str = "Ajay Hooda Live Concert"
+    event_date: datetime = datetime.fromisoformat("2026-12-25T19:00:00+05:30")
+    event_venue: str = (
+        "Shree Ram Garden, Near Ganna Shodh Parishad, Reti Road, Shahjahanpur"
+    )
+    # Shown on the poster at the top of the booking page. All optional: leave
+    # one empty and that line simply disappears.
+    event_subtitle: str = "With Raga Ki Sufi Shaam"   # the second act / theme
+    event_presenter: str = "Arambh Group"             # "Presented by ..."
+    event_time_note: str = "Onwards"                  # after the time: "7:00 PM Onwards"
+    event_city: str = "Shahjahanpur"                  # short place name for the poster
     ticket_price: int = 500
     total_seats: int = 200          # only used when there is no tiers.json
     tiers_file: str = "tiers.json"  # ticket types and offers

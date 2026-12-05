@@ -192,7 +192,7 @@ phone app, or WhatsApp Web on a computer) with the message already written:
 ```
 Hello Asha Rao,
 
-Your payment of ₹1,000 is confirmed. Here is your ticket for Sunset Live Concert.
+Your payment of ₹1,099 is confirmed. Here is your ticket for Ajay Hooda Live Concert.
 
 Ticket ID: TKT-Z9EF-2DMH
 Seats: 2
@@ -514,6 +514,59 @@ history of what was charged can still be explained.
 
 ---
 
+## 5h. The event page (the poster)
+
+The home page opens with the show itself, not a form:
+
+```
+PRESENTED BY ARAMBH GROUP
+Ajay Hooda Live Concert
+With Raga Ki Sufi Shaam
+-------------------------------------------
+DATE   Friday, 25 December 2026
+TIME   7:00 PM Onwards
+VENUE  Shree Ram Garden, Near Ganna Shodh
+       Parishad, Reti Road, Shahjahanpur
+-------------------------------------------
+Tickets from ₹699            [ Book now ]
+2,200 tickets left
+```
+
+**Book now** jumps straight down to the ticket picker. Below the poster the page
+continues: choose a ticket type, choose an offer, fill in the form, pay by UPI.
+
+### Changing the words
+
+Everything on the poster comes from `.env`, so no code change is needed for the next show:
+
+| Setting | What it is | Leave empty? |
+|---|---|---|
+| `EVENT_NAME` | the big title | no |
+| `EVENT_SUBTITLE` | the italic line under it | yes — the line disappears |
+| `EVENT_PRESENTER` | shown as "Presented by ..." | yes |
+| `EVENT_DATE` | date **and** time, with `+05:30` on the end | no |
+| `EVENT_TIME_NOTE` | a word after the time, e.g. `Onwards` | yes |
+| `EVENT_VENUE` | the full address | no |
+| `EVENT_CITY` | short place name | yes |
+
+Change them, restart the backend, and the poster, the emails, the WhatsApp message and
+the ticket picture all follow.
+
+### The one thing that is NOT in `.env`
+
+The browser tab title and the link preview (what people see when the link is pasted into
+WhatsApp) live in `frontend/index.html`. They are plain text baked in at build time,
+because a crawler reading the link never runs the page's JavaScript. Edit the `<title>`
+and the `og:` tags there, then rebuild.
+
+### Long addresses
+
+The ticket picture wraps a long venue onto as many lines as it needs. Before this show the
+address was short enough that it never came up; now it is two lines, and there is a test
+that checks nothing is drawn in the margins.
+
+---
+
 ## 6. Email
 
 | `EMAIL_MODE` | What happens |
@@ -533,7 +586,7 @@ Every email is saved in the database in both modes, so there is always a record.
    EMAIL_MODE=smtp
    SMTP_USER=you@gmail.com
    SMTP_PASSWORD=abcdefghijklmnop
-   EMAIL_FROM="Sunset Live <you@gmail.com>"
+   EMAIL_FROM="Ajay Hooda Live <you@gmail.com>"
    ```
 4. **Restart the server** — `.env` is read only when it starts.
 5. Check it works before the event:

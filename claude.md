@@ -111,9 +111,13 @@ concert-tickets/
 
 ```env
 # Event
-EVENT_NAME="Sunset Live Concert"
-EVENT_DATE="2026-12-20T19:00:00+05:30"
-EVENT_VENUE="Open Air Grounds, New Delhi"
+EVENT_NAME="Ajay Hooda Live Concert"
+EVENT_DATE="2026-12-25T19:00:00+05:30"
+EVENT_VENUE="Shree Ram Garden, Near Ganna Shodh Parishad, Reti Road, Shahjahanpur"
+EVENT_SUBTITLE="With Raga Ki Sufi Shaam"   # second line on the poster
+EVENT_PRESENTER="Arambh Group"             # "Presented by ..."
+EVENT_TIME_NOTE="Onwards"                  # after the time: "7:00 PM Onwards"
+EVENT_CITY="Shahjahanpur"
 TICKET_PRICE=500                 # rupees, whole number
 TOTAL_SEATS=200
 MAX_TICKETS_PER_ORDER=6
@@ -122,7 +126,7 @@ SUPPORT_CONTACT="support@example.com"
 
 # UPI (my own UPI ID — money comes straight to my bank)
 UPI_ID=yourname@okaxis
-UPI_PAYEE_NAME="Sunset Live"
+UPI_PAYEE_NAME="Arambh Group"
 
 # Secrets — make long random strings:
 # python -c "import secrets; print(secrets.token_urlsafe(48))"
@@ -142,7 +146,7 @@ SMTP_HOST=smtp.gmail.com
 SMTP_PORT=587
 SMTP_USER=you@gmail.com
 SMTP_PASSWORD=                   # Gmail "App Password", not the normal password
-EMAIL_FROM="Sunset Live <you@gmail.com>"
+EMAIL_FROM="Ajay Hooda Live <you@gmail.com>"
 
 # App
 FRONTEND_URL=http://localhost:5173   # for CORS and links inside emails

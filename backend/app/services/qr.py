@@ -87,6 +87,33 @@ def _font(size: int) -> ImageFont.ImageFont | ImageFont.FreeTypeFont:
         return ImageFont.load_default()
 
 
+def _wrap(draw: "ImageDraw.ImageDraw", text: str, font, max_width: int) -> list[str]:
+    """Break one line into as many as it needs to fit inside max_width.
+
+    Venue addresses are long and vary by show, so the ticket cannot assume
+    anything fits. Splitting on spaces keeps words whole; a single word that
+    is still too wide is left alone rather than chopped mid-word.
+    """
+    words = (text or "").split()
+    if not words:
+        return [""]
+
+    def width_of(line: str) -> int:
+        return draw.textbbox((0, 0), line, font=font)[2]
+
+    lines: list[str] = []
+    current = words[0]
+    for word in words[1:]:
+        trial = f"{current} {word}"
+        if width_of(trial) <= max_width:
+            current = trial
+        else:
+            lines.append(current)
+            current = word
+    lines.append(current)
+    return lines
+
+
 def ticket_png(
     qr_text: str,
     ticket_id: str,
@@ -121,7 +148,18 @@ def ticket_png(
     if food_coupon > 0:
         lines.append((f"Food coupon: Rs {food_coupon:,}", 22))
     lines.append(("Show this QR at the gate. It works only once.", 17))
-    text_height = sum(size + 12 for _text, size in lines)
+
+    # Wrap first, then size the picture, so a long venue cannot run off the
+    # edge. Measuring needs a canvas, so a throwaway one is used for it.
+    ruler = ImageDraw.Draw(Image.new("RGB", (width, 10), "white"))
+    text_width_limit = width - (padding * 2)
+    wrapped: list[tuple[str, int, bool]] = []     # text, size, is the last line
+    for index, (text, size) in enumerate(lines):
+        last = index == len(lines) - 1
+        for piece in _wrap(ruler, text, _font(size), text_width_limit):
+            wrapped.append((piece, size, last))
+
+    text_height = sum(size + 12 for _text, size, _last in wrapped)
     height = padding + qr_size + 18 + text_height + padding
 
     canvas = Image.new("RGB", (width, height), "white")
@@ -129,10 +167,10 @@ def ticket_png(
 
     draw = ImageDraw.Draw(canvas)
     y = padding + qr_size + 18
-    for index, (text, size) in enumerate(lines):
+    for text, size, last in wrapped:
         font = _font(size)
         text_width = draw.textbbox((0, 0), text, font=font)[2]
-        colour = "#71717a" if index == len(lines) - 1 else "black"
+        colour = "#71717a" if last else "black"
         draw.text(((width - text_width) // 2, y), text, fill=colour, font=font)
         y += size + 12
 

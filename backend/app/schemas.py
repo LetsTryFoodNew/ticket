@@ -52,6 +52,12 @@ class EventOut(BaseModel):
     name: str
     date: str          # ISO 8601 in IST
     venue: str
+    # Poster details. Any of these may be empty; the page just leaves the
+    # line out, so one show can have a second act and another need not.
+    subtitle: str = ""
+    presenter: str = ""
+    time_note: str = ""
+    city: str = ""
     price: int         # the cheapest ticket, for "from Rs 699"
     seats_left: int
     max_per_order: int
