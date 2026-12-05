@@ -567,6 +567,63 @@ that checks nothing is drawn in the margins.
 
 ---
 
+## 5i. The concert website (`website/`)
+
+There are **two sites**:
+
+| Address | What it is | Folder |
+|---|---|---|
+| `arambh-group.com` | the concert information site — the one you share | `website/` |
+| `ticket.arambh-group.com` | the booking app: pay, get a QR, scan it at the gate | `frontend/` |
+
+The information site is **plain HTML, CSS and one small JS file**. No React, no npm,
+no build step — the files in `website/` *are* the site. Open `website/index.html` in a
+browser and you are looking at the real thing.
+
+### What is on it
+
+Hero · the show · **the journey** (a 2019 → 2026 timeline) · **how the night runs**
+(6 PM gates to 11 PM close) · ticket prices and offers · venue and how to get there ·
+FAQ · footer. A gold "Book tickets" bar is pinned to the bottom on phones.
+
+### Dark and light
+
+A sun/moon button sits in the top bar. The choice is saved in `localStorage`, and the
+first visit follows the phone's own setting. The theme is applied by a tiny script in
+`<head>` **before** the page paints, so a dark-mode visitor never gets a white flash.
+
+Every colour is a CSS variable defined twice — once under `html[data-theme='dark']`,
+once under `html[data-theme='light']`. No other rule in the file knows which theme is on,
+so a new component gets both themes for free.
+
+### Prices: written in, then refreshed
+
+The prices and seat counts are **typed into the HTML**, so the page is correct and
+readable with no JavaScript and no server. On load, `script.js` asks
+`ticket.arambh-group.com/api/event` for the live numbers and quietly replaces them.
+If the ticket server is asleep (free plan) it gives up after 6 seconds and the written-in
+numbers stay. The booking app is still the only place a price is ever *decided*.
+
+For this to work, `https://arambh-group.com` must be in `EXTRA_ORIGINS` on the API, or
+the browser blocks the call.
+
+### The logo
+
+`mark.svg` is the Arambh "A" with its gold ribbon and star, redrawn as SVG so it stays
+sharp and follows the theme — the letter uses `currentColor`, so it is brown on cream and
+cream on brown. It is **inlined** into the HTML rather than loaded with `<img>`, because
+`currentColor` does not cross an `<img>` boundary. `favicon.svg` is the square version.
+
+To use the original artwork instead, drop the file in as `website/logo.png` and replace
+the `<span class="brand__mark">…</span>` contents with `<img src="/logo.png" alt="Arambh Group">`.
+
+### Changing the words
+
+Open `website/index.html` and edit it. It is one file and the sections are commented.
+The placeholder paragraphs are marked in the text — search for "Placeholder" and "Dummy".
+
+---
+
 ## 6. Email
 
 | `EMAIL_MODE` | What happens |

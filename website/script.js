@@ -1,0 +1,104 @@
+/* Arambh Group website — two small jobs, no framework.
+   1. remember the dark / light choice
+   2. show the real prices and seats left, if the ticket server answers */
+
+;(function () {
+  'use strict'
+
+  // ---------- theme ----------
+  // The theme is already set by the inline script in <head>, before the first
+  // paint, so there is no white flash. This only handles the button.
+  var root = document.documentElement
+  var toggle = document.getElementById('theme-toggle')
+
+  function apply(theme) {
+    root.dataset.theme = theme
+    if (toggle) toggle.setAttribute('aria-pressed', String(theme === 'light'))
+    var meta = document.querySelector('meta[name="theme-color"]')
+    if (meta) meta.setAttribute('content', theme === 'light' ? '#f8f3ec' : '#17120e')
+  }
+
+  apply(root.dataset.theme || 'dark')
+
+  if (toggle) {
+    toggle.addEventListener('click', function () {
+      var next = root.dataset.theme === 'light' ? 'dark' : 'light'
+      apply(next)
+      try {
+        localStorage.setItem('theme', next)
+      } catch (e) {
+        /* private mode: the choice just will not be remembered */
+      }
+    })
+  }
+
+  // ---------- live prices ----------
+  // The prices below are written into the HTML, so the page is correct and
+  // readable with no JavaScript and no server. This only refreshes them, and
+  // only if the ticket server answers. The booking site is the one place
+  // where a price is ever decided; this is a copy for the poster.
+  var TICKETS = 'https://ticket.arambh-group.com'
+
+  function money(rupees) {
+    try {
+      return new Intl.NumberFormat('en-IN', {
+        style: 'currency',
+        currency: 'INR',
+        maximumFractionDigits: 0,
+      }).format(rupees)
+    } catch (e) {
+      return '₹' + rupees
+    }
+  }
+
+  function put(selector, text) {
+    var nodes = document.querySelectorAll(selector)
+    for (var i = 0; i < nodes.length; i++) nodes[i].textContent = text
+  }
+
+  // The ticket API sleeps when nobody has used it for a while and can take
+  // most of a minute to wake. Give up quietly rather than make a visitor
+  // wait: the written-in numbers are already on the screen.
+  var controller = typeof AbortController === 'function' ? new AbortController() : null
+  var giveUp = setTimeout(function () {
+    if (controller) controller.abort()
+  }, 6000)
+
+  if (typeof fetch !== 'function') return
+
+  fetch(TICKETS + '/api/event', {
+    signal: controller ? controller.signal : undefined,
+    mode: 'cors',
+  })
+    .then(function (response) {
+      return response.ok ? response.json() : Promise.reject(new Error('bad status'))
+    })
+    .then(function (event) {
+      clearTimeout(giveUp)
+      if (!event || !event.tiers) return
+
+      put('[data-live="price"]', money(event.price))
+      put(
+        '[data-live="seats"]',
+        new Intl.NumberFormat('en-IN').format(event.seats_left)
+      )
+
+      event.tiers.forEach(function (tier) {
+        put('[data-tier-price="' + tier.code + '"]', money(tier.price))
+        put(
+          '[data-tier-left="' + tier.code + '"]',
+          tier.sold_out
+            ? 'Sold out'
+            : new Intl.NumberFormat('en-IN').format(tier.seats_left) + ' tickets left'
+        )
+      })
+
+      if (event.sold_out) {
+        put('.sticky-cta', 'Sold out')
+      }
+    })
+    .catch(function () {
+      clearTimeout(giveUp)
+      /* The numbers written into the page stay. Nothing to tell the visitor. */
+    })
+})()

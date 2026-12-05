@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 230 190" role="img" aria-label="Arambh">
+  <defs>
+    <linearGradient id="gold" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0%" stop-color="#C9923F"/>
+      <stop offset="45%" stop-color="#EFCE8E"/>
+      <stop offset="100%" stop-color="#C9923F"/>
+    </linearGradient>
+  </defs>
+  <!-- the A: no crossbar, the ribbon takes its place -->
+  <path d="M112 14 L198 170 L152 170 L112 92 L74 170 L30 170 Z" fill="currentColor"/>
+  <!-- the gold ribbon sweeping up through the letter -->
+  <path d="M34 178 C 74 128 146 74 206 54 C 158 92 88 142 52 184 Z"
+        fill="url(#gold)"/>
+  <!-- the sparkle at the top right -->
+  <path d="M203 20 C 206 38 213 45 231 48 C 213 51 206 58 203 76 C 200 58 193 51 175 48 C 193 45 200 38 203 20 Z"
+        fill="url(#gold)"/>
+</svg>

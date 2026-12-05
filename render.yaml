@@ -115,7 +115,30 @@ services:
         value: Asia/Kolkata
 
   # ----------------------------------------------------------------------
-  # The website (React, built once and served from Render's CDN)
+  # The concert information site (plain HTML/CSS/JS, no build step)
+  # arambh-group.com
+  # ----------------------------------------------------------------------
+  - type: web
+    name: arambh-website
+    runtime: static
+    rootDir: website
+    buildCommand: ""          # nothing to build: the files are the site
+    staticPublishPath: .
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+
+  # ----------------------------------------------------------------------
+  # The booking app (React, built once and served from Render's CDN)
+  # ticket.arambh-group.com
   # ----------------------------------------------------------------------
   - type: web
     name: letstry-ticket-web
