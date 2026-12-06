@@ -257,7 +257,8 @@ def quote_coupon(db: Session, data: CouponCheckIn) -> CouponCheckOut:
     return CouponCheckOut(
         code=applied.coupon.code,
         name=applied.coupon.name,
-        percent_off=applied.coupon.percent_off,
+        percent_off=applied.percent_applied,
+        capped_from=applied.capped_from,
         amount=full_amount,
         discount=applied.discount,
         final_amount=applied.final_amount,

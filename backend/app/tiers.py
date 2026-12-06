@@ -33,13 +33,26 @@ class Tier:
 
     code: str
     name: str
-    price: int          # whole rupees, per seat
+    price: int          # whole rupees, per seat - what the buyer actually pays
     seats: int          # how many exist in total
     food_coupon: int    # rupees of the price usable at the food stalls, per seat
-    # Whether a discount code may be used on this type. The cheapest ticket
-    # is usually sold at cost, so a percentage off it loses money.
-    coupon_allowed: bool = True
+    # The higher list price, shown struck through next to `price`. 0 means
+    # there is no "was" price to show.
+    mrp: int = 0
+    # The most a coupon code may take off this category. 0 means codes do not
+    # work on it. A 10% code used on a 5% category gives 5%: the category is
+    # the ceiling, because the margin belongs to the category, not the code.
+    max_discount_percent: int = 100
     blurb: str = ""
+
+    @property
+    def coupon_allowed(self) -> bool:
+        return self.max_discount_percent > 0
+
+    @property
+    def saving(self) -> int:
+        """Rupees off the list price, per seat."""
+        return max(0, self.mrp - self.price)
 
 
 @dataclass(frozen=True)
@@ -52,6 +65,7 @@ class Offer:
     seats: int
     price: int          # whole rupees for the WHOLE bundle
     food_coupon: int    # rupees for the whole bundle
+    mrp: int = 0        # list price for the whole bundle, shown struck through
     blurb: str = ""
 
 
@@ -61,10 +75,23 @@ class Catalogue:
     offers: tuple[Offer, ...]
 
     def tier(self, code: str | None) -> Tier:
-        """The tier with this code. Falls back to the first one."""
+        """The tier with this code. Falls back to the first one.
+
+        An empty code is the normal "no type chosen" case. A code that is
+        filled in but unknown means an old order is pointing at a ticket type
+        that has since been renamed or removed in tiers.json: the order still
+        reads, but it is shown as the first type, so say so in the log.
+        """
+        wanted = (code or "").upper()
         for item in self.tiers:
-            if item.code == (code or "").upper():
+            if item.code == wanted:
                 return item
+        if wanted:
+            logger.warning(
+                "Unknown ticket type %r - showing it as %s. An old order may be "
+                "pointing at a type that is no longer in tiers.json.",
+                wanted, self.tiers[0].code,
+            )
         return self.tiers[0]
 
     def has_tier(self, code: str | None) -> bool:
@@ -99,10 +126,24 @@ def _single_tier() -> Catalogue:
                 price=settings.ticket_price,
                 seats=settings.total_seats,
                 food_coupon=0,
+                max_discount_percent=100,
             ),
         ),
         offers=(),
     )
+
+
+def _max_discount(item: dict) -> int:
+    """How much a coupon may take off this ticket type.
+
+    `max_discount_percent` is the real setting. `coupon_allowed` is the older
+    true/false form and still works: false means 0, true means no cap.
+    """
+    if "max_discount_percent" in item:
+        return int(item["max_discount_percent"])
+    if "coupon_allowed" in item:
+        return 100 if item["coupon_allowed"] else 0
+    return 100
 
 
 def _check(catalogue: Catalogue) -> None:
@@ -118,6 +159,14 @@ def _check(catalogue: Catalogue) -> None:
             raise ValueError(
                 f"Ticket type {tier.code}: the food coupon cannot be more than the price."
             )
+        if not 0 <= tier.max_discount_percent <= 100:
+            raise ValueError(
+                f"Ticket type {tier.code}: max_discount_percent must be between 0 and 100."
+            )
+        if tier.mrp and tier.mrp < tier.price:
+            raise ValueError(
+                f"Ticket type {tier.code}: the MRP cannot be lower than the price charged."
+            )
 
     for offer in catalogue.offers:
         if offer.tier not in codes:
@@ -126,6 +175,8 @@ def _check(catalogue: Catalogue) -> None:
             raise ValueError(f"Offer {offer.code} needs seats and a price above zero.")
         if offer.seats > catalogue.tier(offer.tier).seats:
             raise ValueError(f"Offer {offer.code} wants more seats than that type has.")
+        if offer.mrp and offer.mrp < offer.price:
+            raise ValueError(f"Offer {offer.code}: the MRP cannot be lower than the price.")
 
 
 def load(path: Path | None = None) -> Catalogue:
@@ -149,7 +200,8 @@ def load(path: Path | None = None) -> Catalogue:
                 price=int(item["price"]),
                 seats=int(item["seats"]),
                 food_coupon=int(item.get("food_coupon", 0)),
-                coupon_allowed=bool(item.get("coupon_allowed", True)),
+                mrp=int(item.get("mrp", 0)),
+                max_discount_percent=_max_discount(item),
                 blurb=item.get("blurb", ""),
             )
             for item in raw["tiers"]
@@ -162,6 +214,7 @@ def load(path: Path | None = None) -> Catalogue:
                 seats=int(item["seats"]),
                 price=int(item["price"]),
                 food_coupon=int(item.get("food_coupon", 0)),
+                mrp=int(item.get("mrp", 0)),
                 blurb=item.get("blurb", ""),
             )
             for item in raw.get("offers", [])

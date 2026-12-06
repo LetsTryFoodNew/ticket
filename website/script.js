@@ -85,6 +85,16 @@
 
       event.tiers.forEach(function (tier) {
         put('[data-tier-price="' + tier.code + '"]', money(tier.price))
+        // The crossed-out price. Hide it when there is no saving to show.
+        var mrp = document.querySelectorAll('[data-tier-mrp="' + tier.code + '"]')
+        for (var i = 0; i < mrp.length; i++) {
+          if (tier.mrp && tier.mrp > tier.price) {
+            mrp[i].textContent = money(tier.mrp)
+            mrp[i].hidden = false
+          } else {
+            mrp[i].hidden = true
+          }
+        }
         put(
           '[data-tier-left="' + tier.code + '"]',
           tier.sold_out

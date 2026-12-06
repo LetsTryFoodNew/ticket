@@ -21,12 +21,15 @@ class TierOut(BaseModel):
 
     code: str
     name: str
-    price: int          # per seat, whole rupees
-    food_coupon: int    # rupees usable at the food stalls, per seat
-    seats: int          # how many exist in total
-    seats_left: int
-    sold_out: bool
-    coupon_allowed: bool = True   # may a discount code be used on this type?
+    price: int          # per seat, whole rupees - what the buyer pays
+    mrp: int = 0        # list price, shown struck through; 0 = none
+    saving: int = 0     # mrp - price, per seat
+    food_coupon: int = 0  # rupees usable at the food stalls, per seat
+    seats: int = 0      # how many exist in total
+    seats_left: int = 0
+    sold_out: bool = False
+    coupon_allowed: bool = True    # may a discount code be used at all?
+    max_discount_percent: int = 0  # the most a code may take off
     blurb: str = ""
 
 
@@ -39,8 +42,9 @@ class OfferOut(BaseModel):
     tier_name: str
     seats: int
     price: int           # for the whole bundle
-    normal_price: int    # what those seats would cost one by one
-    saving: int
+    mrp: int = 0         # list price for the whole bundle
+    normal_price: int = 0  # what those seats would cost one by one
+    saving: int = 0
     food_coupon: int
     available: bool
     blurb: str = ""
@@ -252,10 +256,11 @@ class CouponCheckOut(BaseModel):
 
     code: str
     name: str
-    percent_off: int
-    amount: int           # before the discount
-    discount: int         # rupees off
-    final_amount: int     # what the buyer will pay
+    percent_off: int      # the percent actually used, after the category ceiling
+    capped_from: int | None = None  # the code's own percent, when it was trimmed
+    amount: int = 0       # before the discount
+    discount: int = 0     # rupees off
+    final_amount: int = 0  # what the buyer will pay
 
 
 class CouponCreate(BaseModel):

@@ -1,0 +1,11 @@
+{
+  "_comment": "A catalogue where each ticket type has its own discount ceiling, like the real show: 5% on the cheapest seat, 10% higher up.",
+  "tiers": [
+    { "code": "GENERAL", "name": "General Entry", "price": 699,  "mrp": 999,  "seats": 10, "food_coupon": 0,   "max_discount_percent": 5,  "blurb": "Standing" },
+    { "code": "GOLD",    "name": "Gold",          "price": 1699, "mrp": 1999, "seats": 6,  "food_coupon": 200, "max_discount_percent": 10, "blurb": "Closer" },
+    { "code": "NOCODE",  "name": "No Code",       "price": 1599, "mrp": 1599, "seats": 4,  "food_coupon": 0,   "max_discount_percent": 0,  "blurb": "Full price only" }
+  ],
+  "offers": [
+    { "code": "COUPLE_GOLD", "name": "Couple (Gold)", "tier": "GOLD", "seats": 2, "price": 2799, "mrp": 3199, "food_coupon": 400 }
+  ]
+}

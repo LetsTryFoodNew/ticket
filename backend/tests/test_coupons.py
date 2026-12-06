@@ -116,6 +116,7 @@ def test_checking_a_code_shows_the_saving(client: TestClient) -> None:
         "code": "SAVE10",
         "name": "Launch week",
         "percent_off": 10,
+        "capped_from": None,
         "amount": 3198,
         "discount": 319,
         "final_amount": 2879,
@@ -364,3 +365,67 @@ def test_checking_a_real_code_many_times_is_free(client: TestClient) -> None:
         assert check(client, "SAVE10", tier="VIP", quantity=1).status_code == 200
     # and a wrong guess still works afterwards (it is the first miss)
     assert check(client, "WRONG", tier="VIP", quantity=1).status_code == 404
+
+
+# --------------------------------------------------------------------------
+# Per-type discount ceilings: a code can never take off more than the
+# ticket type allows (5% on General Entry, 10% higher up).
+# --------------------------------------------------------------------------
+
+
+@pytest.fixture
+def capped_tiers(monkeypatch):
+    path = Path(__file__).resolve().parent / "tiers_capped.json"
+    monkeypatch.setattr(settings, "tiers_file", str(path), raising=False)
+    get_catalogue.cache_clear()
+    yield
+    get_catalogue.cache_clear()
+
+
+def test_a_big_code_is_trimmed_to_the_type_ceiling(client, capped_tiers) -> None:
+    make_coupon(client, code="SAVE10", percent=10)
+    body = check(client, "SAVE10", tier="GENERAL", quantity=2).json()
+    # 2 x 699 = 1398. The code says 10%, General Entry allows only 5%.
+    assert body["percent_off"] == 5
+    assert body["capped_from"] == 10
+    assert body["discount"] == 69  # 1398 * 5 // 100 = 69.9 -> 69
+    assert body["final_amount"] == 1329
+
+
+def test_a_small_code_is_left_alone(client, capped_tiers) -> None:
+    make_coupon(client, code="SAVE3", percent=3)
+    body = check(client, "SAVE3", tier="GENERAL", quantity=2).json()
+    assert body["percent_off"] == 3
+    assert body["capped_from"] is None
+    assert body["discount"] == 41  # 1398 * 3 // 100 = 41.9 -> 41
+
+
+def test_the_ceiling_also_applies_to_the_real_order(client, capped_tiers) -> None:
+    make_coupon(client, code="SAVE10", percent=10)
+    order_id = buy(client, tier="GENERAL", quantity=2, coupon="SAVE10").json()["order_id"]
+    view = client.get(
+        f"/api/orders/{order_id}", params={"phone": BUYER["phone"]}
+    ).json()
+    assert view["discount"] == 69
+    assert view["amount"] == 1329
+    assert view["full_amount"] == 1398
+
+
+def test_a_type_with_a_zero_ceiling_takes_no_code(client, capped_tiers) -> None:
+    make_coupon(client, code="SAVE10", percent=10)
+    response = check(client, "SAVE10", tier="NOCODE", quantity=1)
+    assert response.status_code == 400
+    assert "No Code" in response.json()["detail"]
+
+
+def test_the_event_page_shows_the_mrp_and_the_ceiling(client, capped_tiers) -> None:
+    tiers = {tier["code"]: tier for tier in client.get("/api/event").json()["tiers"]}
+    assert tiers["GENERAL"]["mrp"] == 999
+    assert tiers["GENERAL"]["saving"] == 300
+    assert tiers["GENERAL"]["max_discount_percent"] == 5
+    assert tiers["GENERAL"]["coupon_allowed"] is True
+    assert tiers["NOCODE"]["coupon_allowed"] is False
+    offer = client.get("/api/event").json()["offers"][0]
+    assert offer["mrp"] == 3199
+    assert offer["normal_price"] == 3199
+    assert offer["saving"] == 400

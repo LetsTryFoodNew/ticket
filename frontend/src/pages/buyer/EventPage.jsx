@@ -163,6 +163,10 @@ export default function EventPage() {
   )
   const quantity = Math.min(Number(form.quantity || 1), maxForThisOrder)
   const total = chosenOffer ? chosenOffer.price : quantity * (chosenTier?.price ?? event.price)
+  // The crossed-out list price for the same thing, when there is one.
+  const listPrice = chosenOffer
+    ? chosenOffer.normal_price || 0
+    : quantity * (chosenTier?.mrp || 0)
   const coupon = chosenOffer
     ? chosenOffer.food_coupon
     : quantity * (chosenTier?.food_coupon ?? 0)
@@ -245,10 +249,13 @@ export default function EventPage() {
               >
                 <div className="row row--between">
                   <strong>{tier.name}</strong>
-                  <strong className="big">{rupees(tier.price)}</strong>
+                  <span>
+                    {tier.saving > 0 && <s className="muted">{rupees(tier.mrp)}</s>}{' '}
+                    <strong className="big">{rupees(tier.price)}</strong>
+                  </span>
                 </div>
                 {tier.blurb && <div className="muted small">{tier.blurb}</div>}
-                <div className="row row--between small" style={{ marginTop: 6 }}>
+                <div className="row row--wrap small" style={{ marginTop: 6 }}>
                   <span className="muted">
                     {tier.sold_out
                       ? 'Sold out'
@@ -256,8 +263,11 @@ export default function EventPage() {
                         ? `Only ${tier.seats_left} left!`
                         : `${tier.seats_left} left`}
                   </span>
+                  {tier.saving > 0 && (
+                    <span className="badge badge--green">Save {rupees(tier.saving)}</span>
+                  )}
                   {tier.food_coupon > 0 && (
-                    <span className="badge badge--green">
+                    <span className="badge badge--grey">
                       {rupees(tier.food_coupon)} food coupon
                     </span>
                   )}
@@ -394,6 +404,9 @@ export default function EventPage() {
                       </span>
                       <div className="muted small">
                         {couponInfo?.name} — you save {rupees(discount)}
+                        {couponInfo?.capped_from
+                          ? ` (${couponInfo.percent_off}% is the most this ticket allows)`
+                          : ''}
                       </div>
                     </div>
                     <button type="button" className="btn--ghost btn--small" onClick={removeCoupon}>
@@ -447,6 +460,12 @@ export default function EventPage() {
                   {chosenOffer
                     ? `${chosenOffer.name} (${chosenOffer.seats} seats)`
                     : `${quantity} × ${chosenTier?.name ?? 'Ticket'} at ${rupees(chosenTier?.price ?? event.price)}`}
+                  {listPrice > total && (
+                    <span className="muted small">
+                      {' '}
+                      (MRP <s>{rupees(listPrice)}</s>)
+                    </span>
+                  )}
                 </span>
                 {discount > 0 ? (
                   <span className="muted">{rupees(total)}</span>

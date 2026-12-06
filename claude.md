@@ -118,7 +118,7 @@ EVENT_SUBTITLE="With Raga Ki Sufi Shaam"   # second line on the poster
 EVENT_PRESENTER="Arambh Group"             # "Presented by ..."
 EVENT_TIME_NOTE="Onwards"                  # after the time: "7:00 PM Onwards"
 EVENT_CITY="Shahjahanpur"
-TICKET_PRICE=500                 # rupees, whole number
+TICKET_PRICE=500                 # fallback only; real prices live in backend/tiers.json
 TOTAL_SEATS=200
 MAX_TICKETS_PER_ORDER=6
 PAYMENT_WINDOW_MINUTES=30        # unpaid orders expire after this
@@ -280,8 +280,10 @@ awaiting_payment ──(no UTR within 30 min)──► expired
 12. CORS: allow only `FRONTEND_URL`.
 13. **Coupons are server-side money too.** The browser sends only the code; the percentage and
     the rupees off come from the `coupons` table. The discount is rounded **down** to whole
-    rupees. Which ticket types accept a code is `coupon_allowed` in `tiers.json` — General
-    Entry is `false`. The rupees are **stored on the order**, so changing or switching off a
+    rupees. How much a code may take off a ticket type is `max_discount_percent` in
+    `tiers.json` — 5% on General, 10% above it; `0` bars codes from a type altogether. A code
+    worth more is **trimmed** to the ceiling, never refused. The rupees are **stored on the
+    order**, so changing or switching off a
     code never re-prices an order already placed. An unknown code and a switched-off code give
     the identical 404, and wrong guesses from one caller are capped.
 
@@ -444,7 +446,7 @@ Username + password → save token. Admin goes to `/ops/orders`, gate goes to `/
 ### `/ops/coupons` (admin)
 Make a code (name, code, percent). Table: code, name, discount, times used, rupees given away,
 on/off, who made it. "Switch off" for any code; "Delete" only on a code nobody has used.
-A line at the top names which ticket types currently accept codes.
+A line at the top names each ticket type's discount ceiling.
 
 ### `/ops/emails` (admin)
 List (time, to, subject, kind, status) + preview pane (`<iframe sandbox srcDoc=...>`). "Resend" for failed ticket emails.
@@ -504,8 +506,10 @@ Do **one phase at a time**. After each phase:
 16. Buyer `GET` approved order → has `ticket.qr_png`. Wrong phone → 404.
 17. Sold out: when all seats are held, a new order → 400.
 18. Every scan creates one `scan_logs` row.
-19. Coupons: a code takes the right rupees off (rounded down); a code on General Entry → 400 and
-    **no order is created**; an unknown and a switched-off code both → 404 with the same message;
+19. Coupons: a code takes the right rupees off (rounded down); a code bigger than a type's
+    `max_discount_percent` is trimmed to it (and says so); a type with a ceiling of `0` → 400
+    and **no order is created**; an unknown and a switched-off code both → 404 with the same
+    message;
     `amount`/`discount`/`percent_off` sent by the browser are ignored; switching a code off or
     changing its percentage leaves orders already placed untouched; a used code cannot be
     deleted (409); only wrong guesses count against the cap.

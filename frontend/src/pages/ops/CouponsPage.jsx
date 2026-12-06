@@ -93,16 +93,27 @@ export default function CouponsPage() {
 
       {tiers.length > 1 && (
         <div className="notice" style={{ marginBottom: 16 }}>
-          Codes work on: <strong>{allowed.map((tier) => tier.name).join(', ') || 'nothing'}</strong>.
+          <div>
+            Each ticket type has its own ceiling. A code worth more than the ceiling is{' '}
+            <strong>trimmed</strong> to it, not refused.
+          </div>
+          <div style={{ marginTop: 6 }}>
+            {allowed.map((tier) => (
+              <span key={tier.code} style={{ marginRight: 12 }}>
+                {tier.name}: <strong>up to {tier.max_discount_percent}%</strong>
+              </span>
+            ))}
+          </div>
           {barred.length > 0 && (
-            <>
-              {' '}
-              They do <strong>not</strong> work on{' '}
-              <strong>{barred.map((tier) => tier.name).join(', ')}</strong>. To change this, edit{' '}
-              <span className="mono">coupon_allowed</span> in{' '}
-              <span className="mono">backend/tiers.json</span>.
-            </>
+            <div style={{ marginTop: 6 }}>
+              Codes do <strong>not</strong> work at all on{' '}
+              <strong>{barred.map((tier) => tier.name).join(', ')}</strong>.
+            </div>
           )}
+          <div className="muted small" style={{ marginTop: 6 }}>
+            To change a ceiling, edit <span className="mono">max_discount_percent</span> in{' '}
+            <span className="mono">backend/tiers.json</span> and restart the server.
+          </div>
         </div>
       )}
 

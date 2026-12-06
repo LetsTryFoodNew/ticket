@@ -395,20 +395,37 @@ https://<your-site>/find
 
 ## 5f. Ticket types and offers
 
-The show sells three kinds of ticket, each with its **own block of seats**, plus two bundle
+The show sells four kinds of ticket, each with its **own block of seats**, plus two bundle
 offers. All of it lives in one file, `backend/tiers.json`:
 
-| Type | Price | Seats | Food coupon |
-|---|---|---|---|
-| General Entry | ₹699 | 1,100 | — |
-| Fan Zone | ₹1,099 | 800 | ₹200 |
-| VIP Pass | ₹1,599 | 300 | ₹300 |
-| | | **2,200** | at full capacity: **₹21,27,800** |
+| Type | MRP | Price you charge | Seats | Food coupon | Max coupon |
+|---|---|---|---|---|---|
+| General | ₹999 | **₹699** | 1,000 | — | 5% |
+| Silver | ₹1,599 | **₹1,199** | 600 | ₹200 | 10% |
+| Gold | ₹1,999 | **₹1,699** | 400 | ₹200 | 10% |
+| Platinum | ₹2,499 | **₹1,999** | 200 | ₹300 | 10% |
+| | | | **2,200** | | |
 
-| Offer | What it is | Normally | Price | Food coupon |
+| Offer | What it is | MRP | Price you charge | Food coupon |
 |---|---|---|---|---|
-| Couple Entry | 2 × VIP Pass | ₹3,198 | **₹2,599** | ₹500 |
-| Combo Offer | 5 Fan Zone + 1 free | ₹6,594 | **₹5,495** | ₹1,200 |
+| Couple (Gold) | 2 × Gold, with seating | ₹3,199 | **₹2,799** | ₹400 |
+| Combo (Gold) | 5 Gold + 1 free | ₹11,994 | **₹8,495** | ₹1,200 |
+
+At full capacity the early-bird prices come to **₹24,97,800**; the same seats at MRP would be
+₹32,57,800.
+
+### MRP and the early-bird price
+
+Every type and offer has two numbers:
+
+* `price` — what the buyer actually pays. This is the **early-bird** price, and it is the
+  only number used for money: the order amount, the UPI QR, the email, the revenue total.
+* `mrp` — the higher list price. It is only ever **shown crossed out**, next to the price,
+  with a "Save ₹300" badge.
+
+There is **no expiry date** on the early bird. When you want the discount to end, set
+`price` equal to `mrp` (or just raise `price`) in `tiers.json` and restart. Orders already
+placed keep the amount they were charged.
 
 ### Changing the prices
 
@@ -417,17 +434,18 @@ page, the ops page, the ticket picture, the email and the gate scanner all read 
 
 The file is checked when the server starts, and the server **refuses to start** on a mistake
 that would sell tickets wrongly: two types with the same code, a price or seat count of zero,
-a food coupon larger than the price, or an offer pointing at a type that does not exist.
+a food coupon larger than the price, an `mrp` *below* the price, a `max_discount_percent`
+outside 0–100, or an offer pointing at a type that does not exist.
 
 ### Each type has its own seats
 
-Selling out Fan Zone does **not** stop General Entry. "Sold out" on the whole event only
+Selling out Gold does **not** stop General. "Sold out" on the whole event only
 happens when every type is gone. An offer disappears by itself when its type has fewer seats
 left than the bundle needs.
 
 ### The price always comes from the server
 
-The browser sends a **code** — `"tier": "VIP"` or `"offer": "COUPLE_VIP"` — never a price.
+The browser sends a **code** — `"tier": "GOLD"` or `"offer": "COUPLE_GOLD"` — never a price.
 Every rupee is worked out from `tiers.json`. An order that also sends `amount: 1` is charged
 the real price; there is a test for exactly that. With an offer, even the quantity the browser
 sends is thrown away, because the bundle decides how many seats it holds.
@@ -437,7 +455,7 @@ sends is thrown away, because the bundle decides how many seats it holds.
 * **Buyer**: picks a type or an offer on the event page; the total shows the food coupon.
 * **Ticket picture, email and WhatsApp**: the type is printed in big letters under the event
   name, with the coupon value below the seat count.
-* **Gate scanner**: the result screen shows **VIP PASS** and the coupon, so staff know where to
+* **Gate scanner**: the result screen shows **PLATINUM** and the coupon, so staff know where to
   send people without asking.
 * **Ops page**: a table of sold / holding / left / revenue for each type, and a Type column on
   every order.
@@ -445,7 +463,7 @@ sends is thrown away, because the bundle decides how many seats it holds.
 ### Spreadsheet imports
 
 Add a `tier` (or `type`, `category`, `pass`, `zone`) column to your CSV with `GENERAL`,
-`FANZONE` or `VIP`. Missing means the first type. The importer checks each type's seats
+`SILVER`, `GOLD` or `PLATINUM`. Missing means the first type. The importer checks each type's seats
 separately and tells you which one to raise.
 
 ---
@@ -462,35 +480,46 @@ the buyer types, and a percentage. For example *Launch week* / `SAVE10` / 10%.
 **Apply**. The saving is shown straight away, and the total updates:
 
 ```
-2 × VIP Pass at ₹1,599      ₹3,198
-Coupon SAVE10              − ₹319
-To pay                      ₹2,879
+2 × Gold at ₹1,699          ₹3,398
+Coupon SAVE10              − ₹339
+To pay                      ₹3,059
 ```
 
-The UPI QR then asks for ₹2,879, so the operator sees that exact amount in the bank app.
+The UPI QR then asks for ₹3,059, so the operator sees that exact amount in the bank app.
 
-### Which tickets a code works on
+### How much a code may take off
 
-**Not General Entry.** That is the cheapest ticket, so it is sold without a discount. Codes
-work on Fan Zone, VIP Pass and both offers.
+Each type has its **own ceiling**, because General is already the cheapest ticket:
+
+| Type | Most a code can take off |
+|---|---|
+| General | 5% |
+| Silver, Gold, Platinum | 10% |
+| Offers | the ceiling of the type behind them (Gold, so 10%) |
+
+A code worth more than the ceiling is **trimmed**, not refused. `SAVE25` on a General ticket
+takes 5% off, and the buyer is told so: *"5% is the most this ticket allows."* So you can run
+one code across the whole show without hand-picking types.
 
 This is a setting, not something written into the code. Each type in `backend/tiers.json`
-has a `coupon_allowed` flag:
+has a `max_discount_percent`:
 
 ```json
-{ "code": "GENERAL", "name": "General Entry", "price": 699, "seats": 1100,
-  "coupon_allowed": false }
+{ "code": "GENERAL", "name": "General", "price": 699, "mrp": 999, "seats": 1000,
+  "max_discount_percent": 5 }
 ```
 
-Leave it out and codes are allowed. Set it to `false` to bar them. The ops Coupons page
-shows which types currently take a code.
+Leave it out and any percentage is allowed. Set it to `0` to bar codes from that type
+altogether — then the box says *"Coupon codes cannot be used on General tickets."* The ops
+Coupons page shows each type's ceiling.
 
 ### Rules
 
 | Rule | What happens |
 |---|---|
 | Discount | 1% to 90%. 100% would ask for ₹0, which UPI cannot do. |
-| Rounding | Always **down**, in whole rupees. 10% of ₹1,099 is ₹109, not ₹109.90. |
+| Rounding | Always **down**, in whole rupees. 10% of ₹1,199 is ₹119, not ₹119.90. |
+| Ceiling | A code is trimmed to the type's `max_discount_percent`, never above it. |
 | Code | 3–24 letters and numbers. Stored in capitals, so `save10` and `SAVE10` are one code. |
 | Duplicates | Refused by the database, not just by the app. |
 | Wrong code | "This coupon code is not valid." A switched-off code says exactly the same, so nobody can use the box to find out which codes exist. |
@@ -584,7 +613,22 @@ browser and you are looking at the real thing.
 
 Hero · the show · **the journey** (a 2019 → 2026 timeline) · **how the night runs**
 (6 PM gates to 11 PM close) · ticket prices and offers · venue and how to get there ·
-FAQ · footer. A gold "Book tickets" bar is pinned to the bottom on phones.
+FAQ · **things to know before you go** · **terms and conditions** · footer. A gold
+"Book tickets" bar is pinned to the bottom on phones.
+
+### Things to know, and the terms
+
+Two sections sit between the venue and the footer:
+
+* **`#know` — Things to know.** Eight short cards: paid parking, ten minutes from the
+  railway station, gates at 6 PM, open-air ground, tickets needed from age five, no pets,
+  seating only for Platinum and Couple entry, no re-entry once you leave.
+* **`#terms` — Terms and conditions.** Seven collapsible headings (general acceptance;
+  admission and entry; tickets and purchases; changes and liability; security and
+  prohibited items; conduct and safety; recording and media). They are closed by default,
+  so the page stays short, and open on a tap.
+
+Both are plain HTML in `website/index.html` — edit the words there.
 
 ### Dark and light
 
@@ -598,8 +642,8 @@ so a new component gets both themes for free.
 
 ### Prices: written in, then refreshed
 
-The prices and seat counts are **typed into the HTML**, so the page is correct and
-readable with no JavaScript and no server. On load, `script.js` asks
+The prices, the crossed-out MRPs and the seat counts are **typed into the HTML**, so the
+page is correct and readable with no JavaScript and no server. On load, `script.js` asks
 `ticket.arambh-group.com/api/event` for the live numbers and quietly replaces them.
 If the ticket server is asleep (free plan) it gives up after 6 seconds and the written-in
 numbers stay. The booking app is still the only place a price is ever *decided*.

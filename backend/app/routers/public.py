@@ -54,9 +54,12 @@ def event(db: Session = Depends(get_db)) -> EventOut:
             price=tier.price,
             food_coupon=tier.food_coupon,
             seats=tier.seats,
+            mrp=tier.mrp,
+            saving=tier.saving,
             seats_left=left_by_tier[tier.code],
             sold_out=left_by_tier[tier.code] <= 0,
             coupon_allowed=tier.coupon_allowed,
+            max_discount_percent=tier.max_discount_percent,
             blurb=tier.blurb,
         )
         for tier in catalogue.tiers
@@ -65,7 +68,9 @@ def event(db: Session = Depends(get_db)) -> EventOut:
     offers = []
     for offer in catalogue.offers:
         tier = catalogue.tier(offer.tier)
-        normal = tier.price * offer.seats
+        # The crossed-out price is the published list price when there is one,
+        # otherwise what those seats would cost bought one at a time.
+        normal = offer.mrp or tier.price * offer.seats
         offers.append(
             OfferOut(
                 code=offer.code,
@@ -74,6 +79,7 @@ def event(db: Session = Depends(get_db)) -> EventOut:
                 tier_name=tier.name,
                 seats=offer.seats,
                 price=offer.price,
+                mrp=offer.mrp,
                 normal_price=normal,
                 saving=max(0, normal - offer.price),
                 food_coupon=offer.food_coupon,

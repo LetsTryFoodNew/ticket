@@ -6,9 +6,10 @@ counts, which are settled in tiers.json before the sale opens.
 
 Two rules matter:
 
-* Which ticket types a code works on is decided by `coupon_allowed` in
-  tiers.json, not by a name written into this file. The cheapest ticket is
-  usually sold close to cost, so a percentage off it loses money.
+* How much a code may take off is decided by `max_discount_percent` on the
+  ticket type in tiers.json, not by a name written into this file. A 10% code
+  used on a 5% category gives 5%: the ceiling belongs to the category, because
+  that is where the margin is. 0 means codes do not work on that category.
 * The discount is worked out HERE, on the server, from the stored
   percentage. The browser can ask "is SAVE10 any good?" but it can never
   say how much a code is worth.
@@ -104,6 +105,8 @@ class Applied:
     coupon: Coupon
     discount: int
     final_amount: int
+    percent_applied: int          # after the category ceiling
+    capped_from: int | None = None  # the code's own percent, when it was trimmed
 
 
 def check(db: Session, code: str, tier: Tier) -> Coupon:
@@ -119,7 +122,7 @@ def check(db: Session, code: str, tier: Tier) -> Coupon:
     if coupon is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=BAD_CODE)
 
-    if not tier.coupon_allowed:
+    if tier.max_discount_percent <= 0:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Coupon codes cannot be used on {tier.name} tickets.",
@@ -128,10 +131,21 @@ def check(db: Session, code: str, tier: Tier) -> Coupon:
 
 
 def apply(db: Session, code: str, tier: Tier, amount: int) -> Applied:
-    """Check the code and work out what the buyer actually pays."""
+    """Check the code and work out what the buyer actually pays.
+
+    The category's ceiling wins over the code. A 10% code on General, which
+    allows 5%, takes 5% off - it is not refused, and it does not take 10%.
+    """
     coupon = check(db, code, tier)
-    off = discount_on(amount, coupon.percent_off)
-    return Applied(coupon=coupon, discount=off, final_amount=amount - off)
+    percent = min(coupon.percent_off, tier.max_discount_percent)
+    off = discount_on(amount, percent)
+    return Applied(
+        coupon=coupon,
+        discount=off,
+        final_amount=amount - off,
+        percent_applied=percent,
+        capped_from=coupon.percent_off if percent < coupon.percent_off else None,
+    )
 
 
 # --------------------------------------------------------------------------
