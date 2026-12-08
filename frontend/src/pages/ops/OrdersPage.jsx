@@ -18,7 +18,7 @@ const TABS = [
 ]
 
 const REJECT_REASONS = [
-  'UTR not found in bank',
+  'Payment not found in bank',
   'Amount does not match',
   'Duplicate payment',
   'Other',
@@ -35,6 +35,7 @@ export default function OrdersPage() {
   const [note, setNote] = useState(null)
 
   const [approving, setApproving] = useState(null)   // the order row
+  const [approveRef, setApproveRef] = useState('')   // optional bank reference
   const [rejecting, setRejecting] = useState(null)
   const [cancelling, setCancelling] = useState(null)
   const [rejectReason, setRejectReason] = useState(REJECT_REASONS[0])
@@ -91,16 +92,21 @@ export default function OrdersPage() {
     setError(null)
     setNote(null)
     try {
-      const row = await api.approve(approving.order_id)
+      const row = await api.approve(
+        approving.order_id,
+        approveRef.length === 12 ? approveRef : undefined,
+      )
       setNote(
         `Order ${row.order_id} approved. Ticket ${row.ticket_id} emailed to ${row.email}` +
           (autoWhatsapp ? ` and sent on WhatsApp to ${row.phone}.` : '.'),
       )
       setApproving(null)
+      setApproveRef('')
       await load()
     } catch (err) {
       setError(err)
       setApproving(null)
+      setApproveRef('')
       await load({ quiet: true })
     } finally {
       setBusy(false)
@@ -285,7 +291,7 @@ export default function OrdersPage() {
         </div>
         <input
           style={{ maxWidth: 280 }}
-          placeholder="Search order ID, name, phone or UTR"
+          placeholder="Search order ID, name, phone, email or reference"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           aria-label="Search orders"
@@ -307,7 +313,7 @@ export default function OrdersPage() {
                 <th>Type</th>
                 <th>Qty</th>
                 <th>Amount</th>
-                <th>UTR</th>
+                <th>Reference</th>
                 <th>Status</th>
                 <th>What you can do</th>
               </tr>
@@ -467,7 +473,10 @@ export default function OrdersPage() {
         confirmLabel="Yes, approve"
         confirmClass="btn--green"
         busy={busy}
-        onCancel={() => setApproving(null)}
+        onCancel={() => {
+          setApproving(null)
+          setApproveRef('')
+        }}
         onConfirm={doApprove}
       >
         {approving && (
@@ -475,11 +484,35 @@ export default function OrdersPage() {
             <p>Did you see this exact payment in your bank app?</p>
             <div className="notice" style={{ marginBottom: 10 }}>
               <div className="big">{rupees(approving.amount)}</div>
-              <div className="mono" style={{ fontSize: 18 }}>{approving.utr}</div>
+              <div style={{ marginTop: 6 }}>
+                <strong>{approving.name}</strong>
+                <div className="muted small">{approving.phone}</div>
+                <div className="muted small">{approving.email}</div>
+              </div>
+              <div className="muted small mono" style={{ marginTop: 6 }}>
+                note: {approving.order_id}
+              </div>
             </div>
             <p className="muted small">
-              {approving.name} · {approving.quantity} ticket(s) · {approving.order_id}
+              The buyer does not type a reference number. Match the payment by the{' '}
+              <strong>amount</strong> and the <strong>name</strong>, or by the order number in
+              the payment note.
             </p>
+            <div className="field">
+              <label htmlFor="approve-ref">Reference number from your bank app (optional)</label>
+              <input
+                id="approve-ref"
+                inputMode="numeric"
+                className="mono"
+                value={approveRef}
+                placeholder="412345678901"
+                maxLength={12}
+                onChange={(e) => setApproveRef(e.target.value.replace(/\D/g, '').slice(0, 12))}
+              />
+              <div className="field__hint">
+                Only for your own records. Leave it empty if you do not need it.
+              </div>
+            </div>
             <p className="muted small">
               The ticket will be made and emailed to {approving.email}.
             </p>

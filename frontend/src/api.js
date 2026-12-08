@@ -68,10 +68,12 @@ export const api = {
   createOrder: (order) => request('/api/orders', { method: 'POST', body: order }),
   getOrder: (orderId, phone) =>
     request(`/api/orders/${encodeURIComponent(orderId)}?phone=${encodeURIComponent(phone)}`),
-  submitUtr: (orderId, phone, utr) =>
-    request(`/api/orders/${encodeURIComponent(orderId)}/utr`, {
+  // The buyer only says "I have paid". No reference number is asked for -
+  // the operator matches the payment by name, phone number and amount.
+  markPaid: (orderId, phone) =>
+    request(`/api/orders/${encodeURIComponent(orderId)}/paid`, {
       method: 'POST',
-      body: { phone, utr },
+      body: { phone },
     }),
   // Asks the server what a discount code is worth. The browser never works
   // out a discount itself: it only shows what the server says.
@@ -98,7 +100,13 @@ export const api = {
     const query = params.toString()
     return request(`/api/admin/orders${query ? `?${query}` : ''}`)
   },
-  approve: (orderId) => request(`/api/admin/orders/${orderId}/approve`, { method: 'POST' }),
+  // `utr` is optional: the reference number the operator can see in their own
+  // bank app. Left out, the order is approved with no reference.
+  approve: (orderId, utr) =>
+    request(`/api/admin/orders/${orderId}/approve`, {
+      method: 'POST',
+      body: utr ? { utr } : {},
+    }),
   reject: (orderId, reason) =>
     request(`/api/admin/orders/${orderId}/reject`, { method: 'POST', body: { reason } }),
   resendTicket: (orderId) =>

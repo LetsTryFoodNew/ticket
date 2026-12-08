@@ -174,13 +174,20 @@ class OrderCreate(BaseModel):
         return self
 
 
-class UtrIn(BaseModel):
-    """Body of POST /api/orders/{order_id}/utr."""
+class PaidIn(BaseModel):
+    """Body of POST /api/orders/{order_id}/paid.
+
+    The buyer only has to say "I paid" and prove the order is theirs with the
+    phone number. `utr` is optional and the booking page no longer asks for
+    it: typing a 12-digit number off a payment screen was the worst part of
+    buying a ticket. The operator matches the payment by name, phone number,
+    email and amount instead.
+    """
 
     model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
 
     phone: str
-    utr: str
+    utr: str | None = None
 
     @field_validator("phone")
     @classmethod
@@ -189,10 +196,38 @@ class UtrIn(BaseModel):
 
     @field_validator("utr")
     @classmethod
-    def check_utr(cls, value: str) -> str:
+    def check_utr(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return None
         cleaned = re.sub(r"\s", "", value)
         if not UTR_RE.match(cleaned):
-            raise ValueError("The UTR number must be exactly 12 digits.")
+            raise ValueError("The UPI reference number must be exactly 12 digits.")
+        return cleaned
+
+
+# The old name, kept so nothing that imports it breaks.
+UtrIn = PaidIn
+
+
+class ApproveIn(BaseModel):
+    """Body of POST /api/admin/orders/{id}/approve - every field optional.
+
+    The operator can note the reference number they can see in their own bank
+    app. It is only a record; the approve does not depend on it.
+    """
+
+    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
+
+    utr: str | None = None
+
+    @field_validator("utr")
+    @classmethod
+    def check_utr(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return None
+        cleaned = re.sub(r"\s", "", value)
+        if not UTR_RE.match(cleaned):
+            raise ValueError("The UPI reference number must be exactly 12 digits.")
         return cleaned
 
 

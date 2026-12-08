@@ -90,6 +90,16 @@ def build_order_received(order: Order) -> BuiltEmail:
         if discount
         else ""
     )
+    # The buyer is not asked for a reference number any more, so the row is
+    # only there when an operator has noted one.
+    utr_row = (
+        '                  <tr>'
+        '<td style="font-size:14px;color:#71717a;padding:3px 0;">Reference</td>'
+        '<td style="font-size:15px;font-family:monospace;text-align:right;padding:3px 0;">'
+        f"{order.utr}</td></tr>"
+        if order.utr
+        else ""
+    )
     values = {
         "event_name": settings.event_name,
         "order_id": order.id,
@@ -97,7 +107,7 @@ def build_order_received(order: Order) -> BuiltEmail:
         "quantity": str(order.quantity),
         "discount_row": discount_row,
         "amount_text": rupees(order.amount),
-        "utr": order.utr or "-",
+        "utr_row": utr_row,
         "ticket_link": _my_ticket_link(order),
         "support_contact": settings.support_contact,
     }
@@ -108,9 +118,11 @@ def build_order_received(order: Order) -> BuiltEmail:
     text = (
         f"Hello {order.name},\n\n"
         f"We got your order {order.id} for {order.quantity} ticket(s), "
-        f"{rupees(order.amount)}, UTR {order.utr}.\n"
+        f"{rupees(order.amount)}.\n"
         f"{saved_line}"
-        "We will check your payment and send your ticket within a few hours.\n\n"
+        "We will check your payment and send your ticket within a few hours.\n"
+        "We find it by your name, your phone number and the amount, so there is "
+        "nothing else for you to do.\n\n"
         f"See your order: {_my_ticket_link(order)}\n"
         f"Questions? Write to {settings.support_contact}.\n"
     )
@@ -193,7 +205,8 @@ def build_rejected(order: Order) -> BuiltEmail:
         f"We could not find your payment for order {order.id} ({rupees(order.amount)}). "
         "No ticket was made.\n"
         f"Reason: {order.reject_reason}\n\n"
-        f"If you did pay, write to {settings.support_contact} with your UTR number "
+        f"If you did pay, write to {settings.support_contact} with the date, the "
+        f"amount and the UPI app you paid from "
         "and we will check again.\n"
     )
     return BuiltEmail(

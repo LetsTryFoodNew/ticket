@@ -346,6 +346,16 @@ def create_order(db: Session, data: OrderCreate) -> Order:
 # --------------------------------------------------------------------------
 
 
+def get_order(db: Session, order_id: str) -> Order:
+    """Find an order by ID alone. Operations side only - no phone check."""
+    order = db.execute(
+        select(Order).where(Order.id == (order_id or "").strip().upper())
+    ).scalar_one_or_none()
+    if order is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=ORDER_NOT_FOUND)
+    return order
+
+
 def get_order_for_buyer(db: Session, order_id: str, phone: str) -> Order:
     """Find an order by ID *and* the phone number used to book it.
 
@@ -363,18 +373,28 @@ def get_order_for_buyer(db: Session, order_id: str, phone: str) -> Order:
 
 
 # --------------------------------------------------------------------------
-# UTR
+# "I have paid"
 # --------------------------------------------------------------------------
 
 _BUSY_STATUS_MESSAGES = {
-    ORDER_PENDING: "We already have your UTR. We are checking your payment.",
+    ORDER_PENDING: "You already told us you paid. We are checking your payment.",
     ORDER_APPROVED: "This order is already approved. Please check your email for the ticket.",
     ORDER_REJECTED: "This order was rejected. Please place a new order.",
 }
 
 
-def submit_utr(db: Session, order: Order, utr: str) -> Order:
-    """Buyer says "I paid, here is my 12-digit UTR" -> order becomes `pending`."""
+def mark_as_paid(db: Session, order: Order, utr: str | None = None) -> Order:
+    """Buyer says "I have paid" -> the order becomes `pending`.
+
+    The buyer is **not** asked for a reference number. The operator finds the
+    payment in the bank app by the buyer's name, phone number and the amount,
+    and the order ID travels with the payment as the UPI note.
+
+    `utr` is optional and only ever comes from an operator who can see the
+    reference in their own bank app. When one is given it still has to be
+    unique, because the same reference on two orders means one payment is
+    being claimed twice.
+    """
     if order.status == ORDER_EXPIRED:
         raise HTTPException(
             status_code=status.HTTP_410_GONE,
@@ -399,14 +419,8 @@ def submit_utr(db: Session, order: Order, utr: str) -> Order:
     order.utr_attempts += 1
     db.commit()
 
-    already_used = db.execute(
-        select(Order.id).where(Order.utr == utr, Order.id != order.id)
-    ).scalar_one_or_none()
-    if already_used is not None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="This UTR is already used for another order.",
-        )
+    if utr is not None:
+        _check_utr_is_free(db, utr, order.id)
 
     order.utr = utr
     order.status = ORDER_PENDING
@@ -414,15 +428,59 @@ def submit_utr(db: Session, order: Order, utr: str) -> Order:
     try:
         db.commit()
     except IntegrityError:
-        # Two buyers sent the same UTR at the same moment; the UNIQUE index won.
+        # Two orders sent the same reference at the same moment; UNIQUE won.
         db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="This UTR is already used for another order.",
+            detail=UTR_TAKEN_MESSAGE,
         ) from None
 
     db.refresh(order)
-    logger.info("Order %s moved to pending (UTR received).", order.id)
+    logger.info(
+        "Order %s moved to pending (buyer says they paid%s).",
+        order.id,
+        " - reference given" if utr else "",
+    )
+    return order
+
+
+# Kept under the old name so older callers keep working.
+submit_utr = mark_as_paid
+
+
+UTR_TAKEN_MESSAGE = "This UPI reference number is already used for another order."
+
+
+def _check_utr_is_free(db: Session, utr: str, order_id: str) -> None:
+    """Refuse a reference number that is already on a different order."""
+    already_used = db.execute(
+        select(Order.id).where(Order.utr == utr, Order.id != order_id)
+    ).scalar_one_or_none()
+    if already_used is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=UTR_TAKEN_MESSAGE,
+        )
+
+
+def record_reference(db: Session, order: Order, utr: str) -> Order:
+    """Note the bank reference an operator can see, on an order being approved.
+
+    The buyer never types this. It is the operator copying what their own bank
+    app shows, so the payment can be traced later.
+    """
+    if order.utr == utr:
+        return order
+    _check_utr_is_free(db, utr, order.id)
+    order.utr = utr
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=UTR_TAKEN_MESSAGE
+        ) from None
+    db.refresh(order)
     return order
 
 

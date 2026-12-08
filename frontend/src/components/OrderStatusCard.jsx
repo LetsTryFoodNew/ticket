@@ -158,7 +158,8 @@ export default function OrderStatusCard({ order, phone, event }) {
             {order.reject_reason || 'Payment not found.'}
           </div>
           <p>
-            If you did pay, please write to us with your UTR number and we will check again.
+            If you did pay, please write to us with the date, the amount and the UPI app you
+            paid from, and we will check again.
           </p>
           <Link to="/">
             <button type="button" className="btn--ghost btn--block">Book again</button>

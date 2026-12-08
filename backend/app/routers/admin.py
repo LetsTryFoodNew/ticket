@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -10,6 +10,7 @@ from app.db import get_db
 from app.models import Email, Order, ScanLog, Ticket
 from app.schemas import (
     AdminOrderRow,
+    ApproveIn,
     CancelIn,
     CouponActiveIn,
     CouponCreate,
@@ -71,10 +72,18 @@ def list_orders(
 def approve(
     order_id: str,
     background: BackgroundTasks,
+    data: ApproveIn | None = Body(default=None),
     db: Session = Depends(get_db),
     staff: StaffUser = Depends(require_admin),
 ) -> AdminOrderRow:
-    """Money seen in the bank app -> make the ticket and email it."""
+    """Money seen in the bank app -> make the ticket and email it.
+
+    The operator may also note the reference number their bank app shows.
+    The buyer is never asked for it.
+    """
+    if data is not None and data.utr:
+        order = orders_service.get_order(db, order_id)
+        orders_service.record_reference(db, order, data.utr)
     order, _ticket = tickets_service.approve_order(db, order_id, by=staff.username)
     # The email goes out after the answer, so the operator is not kept waiting.
     background.add_task(mailer.send_ticket_email, order.id)

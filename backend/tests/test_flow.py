@@ -8,6 +8,7 @@ import threading
 from datetime import timedelta
 
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ids import ALPHABET, new_order_id, new_ticket_id
@@ -202,7 +203,7 @@ def test_submit_utr(client: TestClient, db: Session) -> None:
 
     short = client.post(f"/api/orders/{order_id}/utr", json={"phone": BUYER["phone"], "utr": "123"})
     assert short.status_code == 422
-    assert short.json()["detail"] == "The UTR number must be exactly 12 digits."
+    assert short.json()["detail"] == "The UPI reference number must be exactly 12 digits."
 
     letters = client.post(
         f"/api/orders/{order_id}/utr", json={"phone": BUYER["phone"], "utr": "41234567890A"}
@@ -223,6 +224,76 @@ def test_submit_utr(client: TestClient, db: Session) -> None:
     order = db.get(Order, order_id)
     assert order is not None
     assert order.utr == UTR and order.utr_submitted_at is not None
+
+
+def test_the_buyer_only_has_to_say_they_paid(client: TestClient, db: Session) -> None:
+    """No reference number is asked for: phone number alone proves the order."""
+    order_id = make_order(client, quantity=2)["order_id"]
+
+    wrong_phone = client.post(f"/api/orders/{order_id}/paid", json={"phone": "9000000000"})
+    assert wrong_phone.status_code == 404
+    assert wrong_phone.json()["detail"] == "Order not found."
+
+    good = client.post(f"/api/orders/{order_id}/paid", json={"phone": BUYER["phone"]})
+    assert good.status_code == 200
+    body = good.json()
+    assert body["status"] == ORDER_PENDING
+    assert body["payment"] is None and body["ticket"] is None
+
+    order = db.get(Order, order_id)
+    assert order is not None
+    assert order.utr is None                  # nothing to type, nothing stored
+    assert order.utr_submitted_at is not None  # but we know when they said it
+
+
+def test_saying_paid_needs_no_body_beyond_the_phone(client: TestClient) -> None:
+    """A missing `utr` key is fine; an empty string is fine too."""
+    first = make_order(client, quantity=1)["order_id"]
+    assert client.post(f"/api/orders/{first}/paid", json={"phone": BUYER["phone"]}).status_code == 200
+
+    second = make_order(client, quantity=1, email="b@example.com")["order_id"]
+    blank = client.post(f"/api/orders/{second}/paid", json={"phone": BUYER["phone"], "utr": ""})
+    assert blank.status_code == 200
+
+
+def test_saying_paid_twice_is_refused(client: TestClient) -> None:
+    order_id = make_order(client, quantity=1)["order_id"]
+    assert client.post(f"/api/orders/{order_id}/paid", json={"phone": BUYER["phone"]}).status_code == 200
+
+    again = client.post(f"/api/orders/{order_id}/paid", json={"phone": BUYER["phone"]})
+    assert again.status_code == 409
+    assert "already told us you paid" in again.json()["detail"]
+
+
+def test_two_buyers_can_both_say_they_paid(client: TestClient) -> None:
+    """With no reference number there is nothing to collide on."""
+    first = make_order(client, quantity=1)["order_id"]
+    second = make_order(client, quantity=1, email="b@example.com")["order_id"]
+    assert client.post(f"/api/orders/{first}/paid", json={"phone": BUYER["phone"]}).status_code == 200
+    assert client.post(f"/api/orders/{second}/paid", json={"phone": BUYER["phone"]}).status_code == 200
+
+
+def test_saying_paid_on_an_expired_order(client: TestClient, db: Session) -> None:
+    order_id = make_order(client, quantity=1)["order_id"]
+    order = db.get(Order, order_id)
+    assert order is not None
+    order.expires_at = now_utc() - timedelta(minutes=1)
+    db.commit()
+
+    response = client.post(f"/api/orders/{order_id}/paid", json={"phone": BUYER["phone"]})
+    assert response.status_code == 410
+
+
+def test_the_order_email_goes_out_without_a_reference(client: TestClient, db: Session) -> None:
+    order_id = make_order(client, quantity=1)["order_id"]
+    client.post(f"/api/orders/{order_id}/paid", json={"phone": BUYER["phone"]})
+
+    email = db.execute(
+        select(Email).where(Email.order_id == order_id, Email.kind == "order_received")
+    ).scalar_one()
+    assert "UTR" not in email.html_preview
+    assert "Reference" not in email.html_preview
+    assert "name" in email.html_preview or "phone number" in email.html_preview
 
 
 def test_utr_on_an_order_that_is_already_pending(client: TestClient) -> None:
@@ -246,7 +317,9 @@ def test_same_utr_on_a_second_order(client: TestClient) -> None:
         f"/api/orders/{second_id}/utr", json={"phone": BUYER["phone"], "utr": UTR}
     )
     assert response.status_code == 409
-    assert response.json()["detail"] == "This UTR is already used for another order."
+    assert response.json()["detail"] == (
+        "This UPI reference number is already used for another order."
+    )
 
 
 def test_too_many_utr_tries(client: TestClient, db: Session) -> None:
@@ -319,11 +392,17 @@ def next_utr() -> str:
 
 
 def pending_order(client: TestClient, quantity: int = 2, **overrides) -> str:
-    """Make an order and send a UTR for it, so it is waiting for the operator."""
-    utr = overrides.pop("utr", None) or next_utr()
+    """Make an order and say it is paid, so it is waiting for the operator.
+
+    This is the real buyer flow: no reference number is typed. Pass
+    `utr="412345678901"` to go through the old route instead, which a browser
+    holding the old page still uses.
+    """
+    utr = overrides.pop("utr", None)
     order_id = make_order(client, quantity=quantity, **overrides)["order_id"]
     phone = overrides.get("phone", BUYER["phone"])
-    response = client.post(f"/api/orders/{order_id}/utr", json={"phone": phone, "utr": utr})
+    body = {"phone": phone} if utr is None else {"phone": phone, "utr": utr}
+    response = client.post(f"/api/orders/{order_id}/paid", json=body)
     assert response.status_code == 200, response.text
     return order_id
 
@@ -421,6 +500,61 @@ def test_approve_only_works_on_pending_orders(client: TestClient) -> None:
     assert client.post(f"/api/admin/orders/{rejected_id}/approve", headers=headers).status_code == 409
 
     assert client.post("/api/admin/orders/ORD-ZZZZZZ/approve", headers=headers).status_code == 404
+
+
+def test_the_operator_can_note_the_bank_reference(client: TestClient, db: Session) -> None:
+    """The buyer never types it; the operator may copy it from their bank app."""
+    headers = admin_headers(client)
+    order_id = pending_order(client, quantity=1)
+    assert db.get(Order, order_id).utr is None
+
+    response = client.post(
+        f"/api/admin/orders/{order_id}/approve", headers=headers, json={"utr": "412345678901"}
+    )
+    assert response.status_code == 200
+    assert response.json()["utr"] == "412345678901"
+    db.expire_all()
+    assert db.get(Order, order_id).utr == "412345678901"
+
+
+def test_approving_without_a_reference_still_works(client: TestClient, db: Session) -> None:
+    headers = admin_headers(client)
+    order_id = pending_order(client, quantity=1)
+    assert client.post(f"/api/admin/orders/{order_id}/approve", headers=headers).status_code == 200
+    db.expire_all()
+    assert db.get(Order, order_id).utr is None
+
+
+def test_the_same_reference_cannot_be_noted_on_two_orders(
+    client: TestClient, db: Session
+) -> None:
+    """One bank payment cannot be used to approve two orders."""
+    headers = admin_headers(client)
+    first = pending_order(client, quantity=1)
+    client.post(
+        f"/api/admin/orders/{first}/approve", headers=headers, json={"utr": "412345678901"}
+    )
+
+    second = pending_order(client, quantity=1, email="b@example.com")
+    clash = client.post(
+        f"/api/admin/orders/{second}/approve", headers=headers, json={"utr": "412345678901"}
+    )
+    assert clash.status_code == 409
+    assert "already used for another order" in clash.json()["detail"]
+
+    # and the clash stopped the approve: no ticket was made
+    db.expire_all()
+    order = db.get(Order, second)
+    assert order is not None and order.status == ORDER_PENDING and order.ticket is None
+
+
+def test_a_bad_reference_from_the_operator_is_refused(client: TestClient) -> None:
+    headers = admin_headers(client)
+    order_id = pending_order(client, quantity=1)
+    bad = client.post(
+        f"/api/admin/orders/{order_id}/approve", headers=headers, json={"utr": "123"}
+    )
+    assert bad.status_code == 422
 
 
 # Section 14, test 12
@@ -900,3 +1034,13 @@ def test_eight_simultaneous_scans_let_exactly_one_person_in(
     assert set(results) <= {"VALID", "ALREADY_USED"}, results
     db.expire_all()
     assert db.query(ScanLog).count() == 8
+
+
+def test_the_api_docs_build(client: TestClient) -> None:
+    """A badly declared body breaks /docs without breaking any endpoint."""
+    response = client.get("/openapi.json")
+    assert response.status_code == 200
+    paths = response.json()["paths"]
+    assert "/api/orders/{order_id}/paid" in paths
+    # the old route is still served, just hidden from the docs
+    assert "/api/orders/{order_id}/utr" not in paths

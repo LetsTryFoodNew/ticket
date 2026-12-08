@@ -7,9 +7,9 @@ There is no payment gateway and no paid service. The money goes straight to your
 
 ```
 BUYING (online)
-Buyer form ──► Pays your UPI QR ──► Types the 12-digit UTR ──► Order = pending
+Buyer form ──► Pays your UPI QR ──► Presses "I have paid" ──► Order = pending
                                                                    │
-                            Operator checks the bank app ◄─────────┘
+        Operator checks the bank app (name / phone / amount) ◄──────┘
                                │                   │
                             Approve              Reject
                                │                   │
@@ -101,7 +101,7 @@ VITE_API_TARGET=http://localhost:8010 npm run dev
 | Page | What it does |
 |---|---|
 | `/` | Event details and the booking form |
-| `/pay/:orderId` | UPI QR, countdown, and the box for the UTR number |
+| `/pay/:orderId` | UPI QR, countdown, and one "I have paid" button |
 | `/ticket` or `/ticket/:orderId` | Order status, and the ticket QR once it is approved |
 
 **Operations** (staff only — log in at `/ops/login`)
@@ -122,13 +122,14 @@ Two logins come from `.env`: `ADMIN_USERNAME` (can do everything) and `GATE_USER
 
 1. Start the backend and the frontend with `EMAIL_MODE=outbox`.
 2. Open `http://localhost:5173` and book **2 tickets**.
-3. The pay page shows a UPI QR for ₹1,000. Type the dummy UTR `412345678901` and send it.
+3. The pay page shows a UPI QR for ₹1,000. Press **"I have paid"** — nothing to type.
 4. Open `http://localhost:5173/ops/login`, log in as admin, and press **Approve** on the order.
 5. Go to **Emails** — the ticket email with the QR code is there.
 6. Open **My ticket** (order ID + mobile number) — the QR is shown.
 7. Go to **Scanner**, paste the ticket text (**Copy QR text** on the orders page) and press Check.
    You get a green **VALID**. Do it again: red **ALREADY USED**.
-8. Book again and use the same UTR → "This UTR is already used for another order."
+8. Approve two orders and type the same reference number in both approve dialogs. The second
+   is refused: "This UPI reference number is already used for another order."
 
 ---
 
@@ -143,13 +144,12 @@ Do this once before the show. It costs only the ticket price, and you pay yourse
 4. On the pay page, scan the UPI QR with your phone and pay the **exact** amount.
    If your UPI app refuses because the money would go to your own account, pay from another
    person's phone, or from a second bank account.
-5. Find the 12-digit number in your UPI app and type it in:
-   - Paytm: payment details → **UPI Ref No.**
-   - Google Pay: open the payment → **UPI transaction ID**
-   - PhonePe: History → open the payment → **UTR**
+5. Press **"I have paid"**. The buyer types nothing — that is the whole point.
 6. Open `http://localhost:5173/ops/login`, log in as the admin user from `.env`.
-7. On **Orders → Pending**, check the amount and the UTR against your bank or UPI app, then
-   press **Approve → Yes, approve**.
+7. On **Orders → Pending**, find the payment in your bank or UPI app by the **amount** and the
+   **name** (the order number is also in the payment note), then press
+   **Approve → Yes, approve**. If you want the reference number on record, copy it from your
+   bank app into the optional box in the dialog first.
 8. The ticket email arrives in a few seconds. **Emails** shows it as `Sent` (green). If it says
    `Failed`, the reason is printed on that row.
 9. Open `http://localhost:5173/ops/scan` **on the same computer** (the camera is allowed on
@@ -345,7 +345,7 @@ The first line is the header. Capitals do not matter, and these spellings all wo
 | yes | `email`, `email id`, `e-mail`, `email address` |
 | no | `quantity`, `qty`, `tickets`, `no of tickets`, `seats` — missing means 1 |
 | no | `amount`, `paid`, `price`, `total` — missing means price × quantity |
-| no | `utr`, `transaction id`, `txn id`, `payment id` |
+| no | `utr`, `transaction id`, `txn id`, `payment id` — only a record; nothing needs it |
 | no | `ref`, `reference`, `booking id`, `order id`, `id` |
 
 `+91 98765 43210`, `098765 43210`, `91-98765-43210` and `9876543210` are all read as the same
@@ -708,10 +708,10 @@ sending limit (about 500 emails), which is plenty for one show.
 
 ```bash
 cd backend
-pytest                        # 112 tests
+pytest                        # 161 tests
 ```
 
-They cover the whole flow: seats, expiry, UTR rules, approve, reject, emails, WhatsApp, the
+They cover the whole flow: seats, expiry, "I have paid", approve, reject, emails, WhatsApp, the
 gate scan, and two tests where 8 requests arrive at the same moment (one ticket, one entry).
 The WhatsApp tests never touch the network — Meta is replaced by a fake, so they check the
 exact JSON that would have been sent.
@@ -722,7 +722,10 @@ exact JSON that would have been sent.
 
 - The **amount is always worked out on the server** (`quantity × TICKET_PRICE`). Anything the
   browser sends about money is ignored.
-- A **UTR can be used only once** (unique in the database) and only 5 tries per order.
+- The buyer is **never asked for a reference number**. Saying "I have paid" needs the order ID
+  and the mobile number used to book, and it works only once per order.
+- If an operator does note a reference number when approving, it can be used **only once**
+  (unique in the database), so one bank payment can never approve two orders.
 - To see an order you need the **order ID and the mobile number** used to book it.
 - The ticket QR is `TKT-xxxx-xxxx.<signature>`. The signature is HMAC-SHA256 with
   `TICKET_SECRET`, so nobody can make a working ticket without that secret. The QR holds **no**

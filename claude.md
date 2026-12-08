@@ -5,8 +5,11 @@
 A small website to sell tickets for **one concert**.
 
 - The buyer pays with **UPI** by scanning **my own UPI QR**. There is **no payment gateway**.
-- After paying, the buyer types the **12-digit UTR** number.
-- An operator **checks the bank app by hand** and clicks **Approve** or **Reject** on the operations page.
+- After paying, the buyer presses **"I have paid"**. **Nothing is typed** — asking for a
+  12-digit UTR was the worst part of buying a ticket, so it is gone.
+- An operator **checks the bank app by hand**, matching the payment by **name, phone number,
+  email and amount** (the order ID also travels with the payment as the UPI note), and clicks
+  **Approve** or **Reject** on the operations page.
 - On **Approve**, the server **creates a ticket with a signed QR code** and **emails it** to the buyer.
 - At the gate, staff **scan the QR**. Each QR works **only once**. A copy or screenshot is rejected on the second scan.
 
@@ -18,9 +21,9 @@ There are two sides:
 
 ```
 BUYING (online)
-Buyer form ──► Pays my UPI QR ──► Types UTR ──► Order = pending
-                                                    │
-                       Operator checks bank app ◄───┘
+Buyer form ──► Pays my UPI QR ──► "I have paid" ──► Order = pending
+                                                        │
+   Operator checks bank app (name / phone / email / amount) ◄───┘
                           │                │
                        Approve           Reject
                           │                │
@@ -170,8 +173,8 @@ If `TICKET_SECRET` or `JWT_SECRET` is still `change-me`, print a **big warning**
 | quantity | int | 1 to `MAX_TICKETS_PER_ORDER` |
 | amount | int | `quantity × TICKET_PRICE` in rupees. **Always calculated on the server.** |
 | status | str | `awaiting_payment` / `pending` / `approved` / `rejected` / `expired` |
-| utr | str, nullable, **UNIQUE** | 12 digits |
-| utr_attempts | int, default 0 | max 5 |
+| utr | str, nullable, **UNIQUE** | 12 digits. The buyer never fills this in; only an operator can, when approving. |
+| utr_attempts | int, default 0 | max 5 "I have paid" tries |
 | reject_reason | str, nullable | |
 | decided_by | str, nullable | staff username |
 | created_at | datetime (UTC) | |
@@ -233,9 +236,9 @@ Orders also carry `coupon_code` (nullable) and `discount` (int rupees, default 0
 ## 6. Order status flow
 
 ```
-awaiting_payment ──(no UTR within 30 min)──► expired
+awaiting_payment ──(not confirmed within 30 min)──► expired
       │
-      │ buyer submits UTR
+      │ buyer presses "I have paid"
       ▼
    pending ──(operator: Reject)──► rejected     → "payment not found" email
       │
@@ -257,7 +260,12 @@ awaiting_payment ──(no UTR within 30 min)──► expired
 ## 7. Security rules (MUST follow)
 
 1. **Never trust the client for money.** `amount = quantity × TICKET_PRICE` is calculated on the server. Ignore any price sent by the frontend.
-2. **UTR rules**: exactly 12 digits (`^\d{12}$`). UNIQUE in the database (DB constraint + friendly 409 error: "This UTR is already used for another order."). Max 5 UTR attempts per order.
+2. **The buyer is never asked for a reference number.** `POST /api/orders/{id}/paid` needs
+   only the phone number that proves the order is theirs. The operator may *optionally* note
+   the reference their own bank app shows when approving; when one is given it must be exactly
+   12 digits (`^\d{12}$`) and stays UNIQUE in the database (DB constraint + friendly 409: "This
+   UPI reference number is already used for another order."), so one bank payment can never
+   approve two orders.
 3. **Buyer ownership**: to view an order or submit a UTR, the buyer sends the **order ID and the phone number** used in the order. Wrong phone → 404 "Order not found." (do not say which part is wrong).
 4. **Ticket QR content** = `<ticket_id>.<sig>` where `sig = HMAC-SHA256(TICKET_SECRET, ticket_id)` as hex, first 16 characters. Check it with `hmac.compare_digest`. The QR contains **no personal data**.
 5. **IDs are random**, made with the `secrets` module, from the alphabet `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (no 0/O/1/I). Never sequential numbers.
@@ -301,7 +309,7 @@ Errors always look like: `{"detail": "Simple English message."}`
 | GET | `/api/event` | – | name, date, venue, price, seats_left, max_per_order, sold_out |
 | POST | `/api/orders` | `{name, email, phone, quantity}` | `{order_id, amount, expires_at, payment: {upi_id, upi_link, upi_qr}}` |
 | GET | `/api/orders/{order_id}?phone=` | – | Order view (below) |
-| POST | `/api/orders/{order_id}/utr` | `{phone, utr}` | Order view (status now `pending`) |
+| POST | `/api/orders/{order_id}/paid` | `{phone}` | Order view (status now `pending`). `utr` is accepted but optional and the booking page never sends it. |
 | POST | `/api/coupons/check` | `{code, tier?, offer?, quantity?}` | `{code, name, percent_off, amount, discount, final_amount}` — read only, makes nothing |
 | GET | `/api/orders/{order_id}/ticket.png?phone=` | – | Ticket PNG download (only when approved) |
 
@@ -312,7 +320,7 @@ Errors always look like: `{"detail": "Simple English message."}`
 **UPI link**: `upi://pay?pa={UPI_ID}&pn={UPI_PAYEE_NAME}&am={amount}.00&cu=INR&tn={order_id}` (URL-encode the values).
 `upi_qr` = PNG data URL of that link.
 
-**Errors**: quantity more than seats left → 400 "Only N seats left."; sold out → 400; expired order → 410 "This order has expired. Please place a new order."; UTR on a non-`awaiting_payment` order → 409; duplicate UTR → 409; too many UTR attempts → 429.
+**Errors**: quantity more than seats left → 400 "Only N seats left."; sold out → 400; expired order → 410 "This order has expired. Please place a new order."; "I have paid" on a non-`awaiting_payment` order → 409 "You already told us you paid."; duplicate reference → 409; too many tries → 429.
 
 ### Auth
 | Method | Path | Body | Returns |
@@ -324,7 +332,7 @@ Errors always look like: `{"detail": "Simple English message."}`
 |---|---|---|---|
 | GET | `/api/admin/stats` | – | total_seats, sold_seats (approved), held_seats (awaiting + pending), seats_left, pending_orders, revenue (sum of approved amounts), checked_in_seats |
 | GET | `/api/admin/orders` | `?status=&q=` | List. `q` searches order ID / name / phone / UTR. Pending = oldest first (first come, first served). Others = newest first. Approved rows include `ticket_id`, `ticket_status`, `qr_text` (for testing the scanner without a camera). |
-| POST | `/api/admin/orders/{id}/approve` | – | Order + ticket. Ticket email goes in the background. |
+| POST | `/api/admin/orders/{id}/approve` | `{utr?}` (optional) | Order + ticket. Ticket email goes in the background. `utr` only records what the operator sees in the bank app. |
 | POST | `/api/admin/orders/{id}/reject` | `{reason}` | Order. Rejected email goes in the background. |
 | POST | `/api/admin/orders/{id}/resend-ticket` | – | Sends the ticket email again |
 | POST | `/api/admin/tickets/{ticket_id}/cancel` | `{reason}` | Ticket status `cancelled` (for refunds) |
@@ -391,12 +399,11 @@ All buyer pages are **mobile-first** (max width ~480px, centered).
 ### `/pay/:orderId` — Pay page
 - **Step 1 — Pay ₹1,000**: big UPI QR, UPI ID with a Copy button, "Open UPI app" button (uses `upi_link`, show only on mobile), countdown "Pay within 29:41".
 - Warning: "Pay the exact amount. A wrong amount means the order will be rejected."
-- **Step 2 — Enter UTR**: 12-digit input (`inputMode="numeric"`, numbers only, max 12).
-- Help box "Where do I find the UTR?":
-  Google Pay → open the payment → "UPI transaction ID".
-  PhonePe → History → open the payment → "UTR".
-  Paytm → payment details → "UPI Ref No.".
-  (Names can change by app version; it is always a 12-digit number.)
+- **Step 2 — "I have paid"**: one green button, nothing to type. It is disabled once the
+  countdown runs out.
+- Help box "How will you find my payment?": the order number rides along as the UPI note, and
+  we can see the name and the amount in the bank app. Pay the exact amount, from an account in
+  the same name where possible.
 - Submit → success screen: "Order received! We are checking your payment. Your ticket will come to {email}." + link to My Ticket.
 - If the order is expired → message + "Start again" button.
 - If the order is already pending / approved / rejected → show the My Ticket view.
@@ -426,10 +433,12 @@ Username + password → save token. Admin goes to `/ops/orders`, gate goes to `/
 ### `/ops/orders` (admin)
 - Stats cards on top: Seats sold, Seats left, Pending orders, Revenue (₹), Checked in.
 - Tabs: **Pending** (default, with count badge) · Approved · Rejected · Expired · All. Search box (order ID / name / phone / UTR).
-- Table columns: Time (IST + "5 min ago"), Order ID, Name, Phone, Qty, **Amount (big)**, **UTR (monospace + Copy button)**, Status badge, Actions.
+- Table columns: Time (IST + "5 min ago"), Order ID, **Buyer (name + phone + email)**, Type, Qty, **Amount (big)**, Reference (usually empty), Status badge, Actions.
 - Pending row actions: **Approve** (green) and **Reject** (red).
-- **Approve dialog**: "Did you see **₹1,000** with UTR **412345678901** in your bank app?" → [Yes, approve] [Cancel].
-- **Reject dialog**: reason dropdown — "UTR not found in bank", "Amount does not match", "Duplicate payment", "Other" (+ text box).
+- **Approve dialog**: the **amount in big text**, then the buyer's name, phone and email, and
+  the order ID that appears as the UPI note. Plus an **optional** "Reference number from your
+  bank app" box, for the operator's own records. → [Yes, approve] [Cancel].
+- **Reject dialog**: reason dropdown — "Payment not found in bank", "Amount does not match", "Duplicate payment", "Other" (+ text box).
 - Approved row: ticket ID, checked in yes/no, "Resend ticket", "Cancel ticket", "Copy QR text" (for testing the scanner).
 - Auto-refresh every 15 s.
 
@@ -493,9 +502,12 @@ Do **one phase at a time**. After each phase:
 3. Sending `amount: 1` in the create body is ignored (amount still correct).
 4. Quantity 0 or more than max → 422. Quantity more than seats left → 400.
 5. Bad phone or bad email → 422.
-6. Submit UTR: not 12 digits → 422; wrong phone → 404; correct → `pending` + one `order_received` email row.
-7. Same UTR on a second order → 409.
-8. Expired order (set `expires_at` in the past) → UTR submit 410, and its seats count as free again.
+6. "I have paid": wrong phone → 404; right phone → `pending`, `utr` still `NULL`, and one
+   `order_received` email row that mentions no reference number. Saying it twice → 409.
+   Two different orders can both say it.
+7. The operator's optional reference: noted on approve; the same reference on a second order
+   → 409 and **no ticket made**; not 12 digits → 422; approving with no reference works.
+8. Expired order (set `expires_at` in the past) → "I have paid" 410, and its seats count as free again.
 9. Admin endpoint: no token → 401; gate token → 403; admin token → 200.
 10. Approve pending → `approved`, exactly 1 ticket, 1 `ticket` email row. Approve again → 409, still exactly 1 ticket.
 11. Approve an order that is `awaiting_payment` or `rejected` → 409.
@@ -520,13 +532,14 @@ Do **one phase at a time**. After each phase:
 
 1. Start backend and frontend (section 16) with `EMAIL_MODE=outbox`.
 2. Open `http://localhost:5173` → buy 2 tickets.
-3. Pay page shows a QR for ₹1,000 → type the dummy UTR `412345678901` → submit.
+3. Pay page shows a QR for ₹1,000 → press **"I have paid"**. Nothing to type.
 4. Open `http://localhost:5173/ops/login` → log in as admin → **Pending** tab shows the order → **Approve**.
 5. **Emails** page → the ticket email with QR is there.
 6. **My ticket** page (order ID + phone) → the QR is shown.
 7. **Scanner** page → paste the QR text (from "Copy QR text") or scan with the camera → green **VALID**.
    Scan again → red **ALREADY USED**.
-8. Place a new order and use the same UTR → error "This UTR is already used for another order."
+8. Approve two orders and type the same reference number in both approve dialogs → the second
+   one is refused: "This UPI reference number is already used for another order."
 
 ---
 

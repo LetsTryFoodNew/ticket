@@ -20,7 +20,7 @@ from app.schemas import (
     OrderCreate,
     OrderCreatedOut,
     OrderView,
-    UtrIn,
+    PaidIn,
 )
 from app.security import ticket_qr_text
 from app.services import coupons as coupons_service
@@ -155,19 +155,39 @@ def get_order(
     return orders_service.order_view(order)
 
 
-@router.post("/orders/{order_id}/utr", response_model=OrderView)
-def submit_utr(
+@router.post("/orders/{order_id}/paid", response_model=OrderView)
+def mark_as_paid(
     order_id: str,
-    data: UtrIn,
+    data: PaidIn,
     background: BackgroundTasks,
     db: Session = Depends(get_db),
 ) -> OrderView:
-    """Buyer sends the 12-digit UTR after paying. The order becomes `pending`."""
+    """Buyer says "I have paid". The order becomes `pending`.
+
+    No reference number is asked for. The operator finds the payment in the
+    bank app by name, phone number and amount; the order ID rides along as
+    the UPI note.
+    """
     order = orders_service.get_order_for_buyer(db, order_id, data.phone)
-    order = orders_service.submit_utr(db, order, data.utr)
+    order = orders_service.mark_as_paid(db, order, data.utr)
     # "We got your order" email goes out after the answer.
     background.add_task(mailer.send_order_received_email, order.id)
     return orders_service.order_view(order)
+
+
+@router.post("/orders/{order_id}/utr", response_model=OrderView, include_in_schema=False)
+def submit_utr(
+    order_id: str,
+    data: PaidIn,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
+) -> OrderView:
+    """The old name for the same thing.
+
+    Kept so a buyer whose browser still holds the old page can finish the
+    order they already paid for.
+    """
+    return mark_as_paid(order_id, data, background, db)
 
 
 @router.get("/orders/{order_id}/ticket.png")

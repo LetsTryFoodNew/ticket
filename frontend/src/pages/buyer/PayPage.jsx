@@ -18,7 +18,6 @@ export default function PayPage() {
   const [order, setOrder] = useState(null)
   const [event, setEvent] = useState(null)
   const [loadError, setLoadError] = useState(null)
-  const [utr, setUtr] = useState('')
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
   const [justSent, setJustSent] = useState(false)
@@ -105,12 +104,11 @@ export default function PayPage() {
     )
   }
 
-  async function sendUtr(formEvent) {
-    formEvent.preventDefault()
+  async function sayPaid() {
     setError(null)
     setBusy(true)
     try {
-      const updated = await api.submitUtr(orderId, phone, utr)
+      const updated = await api.markPaid(orderId, phone)
       saveLastOrder({ orderId, phone })
       setOrder(updated)
       setJustSent(true)
@@ -173,50 +171,40 @@ export default function PayPage() {
       <div className="card">
         <div className="step-title">
           <span className="step-number">2</span>
-          <h2 style={{ margin: 0 }}>Enter your UTR number</h2>
+          <h2 style={{ margin: 0 }}>Tell us you have paid</h2>
         </div>
         <p className="muted">
-          After paying, your UPI app shows a 12-digit number. Type it here so we can find your
-          payment.
+          Nothing to type. Press the button once the money has left your UPI app, and we will
+          find your payment by your name, your phone number and the amount.
         </p>
 
-        <form onSubmit={sendUtr} noValidate>
-          <ErrorBox error={error} />
-          <div className="field">
-            <label htmlFor="utr">UTR number (12 digits)</label>
-            <input
-              id="utr"
-              inputMode="numeric"
-              className="mono"
-              value={utr}
-              placeholder="412345678901"
-              onChange={(e) => setUtr(e.target.value.replace(/\D/g, '').slice(0, 12))}
-              maxLength={12}
-              required
-            />
-            <div className="field__hint">{utr.length}/12 numbers</div>
-          </div>
+        <ErrorBox error={error} />
 
-          <button type="submit" className="btn--block" disabled={busy || utr.length !== 12}>
-            {busy && <Spinner />} I have paid
-          </button>
-        </form>
+        <button
+          type="button"
+          className="btn--block btn--green"
+          disabled={busy || expired}
+          onClick={sayPaid}
+        >
+          {busy && <Spinner />} I have paid {rupees(order.amount)}
+        </button>
+
+        <div className="field__hint" style={{ marginTop: 10 }}>
+          Press this only after the payment is done. We check every payment by hand in the bank
+          app before the ticket is sent.
+        </div>
 
         <details className="help">
-          <summary>Where do I find the UTR?</summary>
-          <ul>
-            <li>
-              <strong>Google Pay:</strong> open the payment → “UPI transaction ID”.
-            </li>
-            <li>
-              <strong>PhonePe:</strong> History → open the payment → “UTR”.
-            </li>
-            <li>
-              <strong>Paytm:</strong> payment details → “UPI Ref No.”.
-            </li>
-          </ul>
+          <summary>How will you find my payment?</summary>
+          <p className="muted small">
+            Your order number <span className="mono">{order.order_id}</span> travels with the
+            payment, and we can see the name and the amount in our bank app. That is enough to
+            match it to this order.
+          </p>
           <p className="muted small" style={{ marginTop: 8 }}>
-            The name changes between app versions, but it is always a 12-digit number.
+            So please pay the <strong>exact amount</strong>, and pay from an account in the same
+            name if you can. If something does not match, we write to you instead of rejecting
+            the order straight away.
           </p>
         </details>
       </div>
