@@ -400,16 +400,16 @@ offers. All of it lives in one file, `backend/tiers.json`:
 
 | Type | MRP | Price you charge | Seats | Food coupon | Max coupon |
 |---|---|---|---|---|---|
-| General | ₹999 | **₹699** | 1,000 | — | 5% |
-| Silver | ₹1,599 | **₹1,199** | 600 | ₹200 | 10% |
-| Gold | ₹1,999 | **₹1,699** | 400 | ₹200 | 10% |
-| Platinum | ₹2,499 | **₹1,999** | 200 | ₹300 | 10% |
+| General Access | ₹999 | **₹699** | 1,000 | — | 5% |
+| Silver Access | ₹1,599 | **₹1,199** | 600 | ₹200 | 10% |
+| Gold Access | ₹1,999 | **₹1,699** | 400 | ₹200 | 10% |
+| Platinum Access | ₹2,499 | **₹1,999** | 200 | ₹300 | 10% |
 | | | | **2,200** | | |
 
 | Offer | What it is | MRP | Price you charge | Food coupon |
 |---|---|---|---|---|
-| Couple (Gold) | 2 × Gold, with seating | ₹3,199 | **₹2,799** | ₹400 |
-| Combo (Gold) | 5 Gold + 1 free | ₹11,994 | **₹8,495** | ₹1,200 |
+| Couple Gold Experience | 2 × Gold Access, with seating | ₹3,199 | **₹2,799** | ₹400 |
+| Gold Group Combo | 5 Gold Access + 1 free | ₹11,994 | **₹8,495** | ₹1,200 |
 
 At full capacity the early-bird prices come to **₹24,97,800**; the same seats at MRP would be
 ₹32,57,800.
@@ -493,8 +493,8 @@ Each type has its **own ceiling**, because General is already the cheapest ticke
 
 | Type | Most a code can take off |
 |---|---|
-| General | 5% |
-| Silver, Gold, Platinum | 10% |
+| General Access | 5% |
+| Silver, Gold, Platinum Access | 10% |
 | Offers | the ceiling of the type behind them (Gold, so 10%) |
 
 A code worth more than the ceiling is **trimmed**, not refused. `SAVE25` on a General ticket
@@ -558,8 +558,12 @@ VENUE  Shree Ram Garden, Near Ganna Shodh
        Parishad, Reti Road, Shahjahanpur
 -------------------------------------------
 Tickets from ₹699            [ Book now ]
-2,200 tickets left
 ```
+
+How many tickets are left is **never shown** to a buyer. A count only ever worries
+somebody who was about to book, and a stale one (the page is cached) is worse than
+none at all. A ticket type that has genuinely run out says "Sold out", and that is
+the only thing a buyer is told about supply.
 
 **Book now** jumps straight down to the ticket picker. Below the poster the page
 continues: choose a ticket type, choose an offer, fill in the form, pay by UPI.
@@ -611,10 +615,20 @@ browser and you are looking at the real thing.
 
 ### What is on it
 
-Hero · the show · **the journey** (a 2019 → 2026 timeline) · **how the night runs**
-(6 PM gates to 11 PM close) · ticket prices and offers · venue and how to get there ·
-FAQ · **things to know before you go** · **terms and conditions** · footer. A gold
-"Book tickets" bar is pinned to the bottom on phones.
+Hero with the **concert poster** · the show · **the artists** (Ajay Hooda, and Raga Ki
+Sufi Shaam with its tour history) · **how the night runs** (6 PM gates to 11 PM close) ·
+ticket prices and combo offers · venue and how to get there · FAQ · **things to know
+before you go** · **terms and conditions** · **contact** (the Garud Gym address and the
+founders' phone numbers) · footer. A gold "Book tickets" bar is pinned to the bottom on
+phones.
+
+### The poster
+
+`website/banner.jpg` (1920 × 1080) sits under the hero text, with `banner-960.jpg`
+served to small screens through `srcset`. The same image is the `og:image`, so a link
+pasted into WhatsApp shows the poster instead of a grey box. Both files were rendered
+from the artwork PDF. To change the poster, drop in new JPEGs under the same two names
+and keep the 16:9 shape.
 
 ### Things to know, and the terms
 
@@ -622,7 +636,7 @@ Two sections sit between the venue and the footer:
 
 * **`#know` — Things to know.** Eight short cards: paid parking, ten minutes from the
   railway station, gates at 6 PM, open-air ground, tickets needed from age five, no pets,
-  seating only for Platinum and Couple entry, no re-entry once you leave.
+  seats for Gold, Platinum and the combo offers, no re-entry once you leave.
 * **`#terms` — Terms and conditions.** Seven collapsible headings (general acceptance;
   admission and entry; tickets and purchases; changes and liability; security and
   prohibited items; conduct and safety; recording and media). They are closed by default,
@@ -642,8 +656,8 @@ so a new component gets both themes for free.
 
 ### Prices: written in, then refreshed
 
-The prices, the crossed-out MRPs and the seat counts are **typed into the HTML**, so the
-page is correct and readable with no JavaScript and no server. On load, `script.js` asks
+The prices and the crossed-out MRPs are **typed into the HTML**, so the page is correct
+and readable with no JavaScript and no server. On load, `script.js` asks
 `ticket.arambh-group.com/api/event` for the live numbers and quietly replaces them.
 If the ticket server is asleep (free plan) it gives up after 6 seconds and the written-in
 numbers stay. The booking app is still the only place a price is ever *decided*.
@@ -664,7 +678,6 @@ the `<span class="brand__mark">…</span>` contents with `<img src="/logo.png" a
 ### Changing the words
 
 Open `website/index.html` and edit it. It is one file and the sections are commented.
-The placeholder paragraphs are marked in the text — search for "Placeholder" and "Dummy".
 
 ---
 

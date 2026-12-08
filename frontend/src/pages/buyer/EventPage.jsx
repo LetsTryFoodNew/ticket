@@ -150,7 +150,6 @@ export default function EventPage() {
   }
 
   const soldOut = event.sold_out
-  const few = !soldOut && event.seats_left < 20
   const tiers = event.tiers || []
   const offers = event.offers || []
 
@@ -216,15 +215,11 @@ export default function EventPage() {
             <div className="poster__price">
               {tiers.length > 1 ? `Tickets from ${rupees(event.price)}` : rupees(event.price)}
             </div>
-            <div className="poster__seats">
-              {soldOut ? (
+            {soldOut && (
+              <div className="poster__seats">
                 <span className="badge badge--red">Sold out</span>
-              ) : few ? (
-                <strong className="poster__few">Only {event.seats_left} tickets left!</strong>
-              ) : (
-                `${event.seats_left} tickets left`
-              )}
-            </div>
+              </div>
+            )}
           </div>
           {!soldOut && (
             <a className="poster__cta" href="#book">
@@ -256,13 +251,7 @@ export default function EventPage() {
                 </div>
                 {tier.blurb && <div className="muted small">{tier.blurb}</div>}
                 <div className="row row--wrap small" style={{ marginTop: 6 }}>
-                  <span className="muted">
-                    {tier.sold_out
-                      ? 'Sold out'
-                      : tier.seats_left < 20
-                        ? `Only ${tier.seats_left} left!`
-                        : `${tier.seats_left} left`}
-                  </span>
+                  {tier.sold_out && <span className="badge badge--red">Sold out</span>}
                   {tier.saving > 0 && (
                     <span className="badge badge--green">Save {rupees(tier.saving)}</span>
                   )}

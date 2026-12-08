@@ -209,8 +209,7 @@ input:disabled, select:disabled, button:disabled { opacity: 0.55; cursor: not-al
   border-top: 1px solid rgba(255, 255, 255, 0.18);
 }
 .poster__price { font-size: 19px; font-weight: 700; }
-.poster__seats { font-size: 13px; color: rgba(255, 255, 255, 0.72); margin-top: 2px; }
-.poster__few { color: #fda4af; }
+.poster__seats { font-size: 13px; color: rgba(255, 255, 255, 0.72); margin-top: 4px; }
 
 /* A link that looks like the main button, so "Book now" matches the form. */
 .poster__cta {

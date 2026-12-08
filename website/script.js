@@ -1,6 +1,6 @@
 /* Arambh Group website — two small jobs, no framework.
    1. remember the dark / light choice
-   2. show the real prices and seats left, if the ticket server answers */
+   2. show the real prices, if the ticket server answers */
 
 ;(function () {
   'use strict'
@@ -37,6 +37,10 @@
   // readable with no JavaScript and no server. This only refreshes them, and
   // only if the ticket server answers. The booking site is the one place
   // where a price is ever decided; this is a copy for the poster.
+  //
+  // How many tickets are left is deliberately NOT shown anywhere. The number
+  // only ever worries a buyer, and a wrong one (this page is cached) is worse
+  // than none.
   var TICKETS = 'https://ticket.arambh-group.com'
 
   function money(rupees) {
@@ -78,10 +82,6 @@
       if (!event || !event.tiers) return
 
       put('[data-live="price"]', money(event.price))
-      put(
-        '[data-live="seats"]',
-        new Intl.NumberFormat('en-IN').format(event.seats_left)
-      )
 
       event.tiers.forEach(function (tier) {
         put('[data-tier-price="' + tier.code + '"]', money(tier.price))
@@ -95,12 +95,10 @@
             mrp[i].hidden = true
           }
         }
-        put(
-          '[data-tier-left="' + tier.code + '"]',
-          tier.sold_out
-            ? 'Sold out'
-            : new Intl.NumberFormat('en-IN').format(tier.seats_left) + ' tickets left'
-        )
+        // How many are left is never shown. Only the fact that a type has run
+        // out, because somebody about to click "Book Gold" has to know.
+        var state = document.querySelectorAll('[data-tier-state="' + tier.code + '"]')
+        for (var j = 0; j < state.length; j++) state[j].hidden = !tier.sold_out
       })
 
       if (event.sold_out) {

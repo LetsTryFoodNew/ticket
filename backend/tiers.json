@@ -4,66 +4,66 @@
   "tiers": [
     {
       "code": "GENERAL",
-      "name": "General",
+      "name": "General Access",
       "price": 699,
       "mrp": 999,
       "seats": 1000,
       "food_coupon": 0,
       "max_discount_percent": 5,
-      "blurb": "Standing area. Entry to the show."
+      "blurb": "Open-air ground access. Standing."
     },
     {
       "code": "SILVER",
-      "name": "Silver",
+      "name": "Silver Access",
       "price": 1199,
       "mrp": 1599,
       "seats": 600,
       "food_coupon": 200,
       "max_discount_percent": 10,
-      "blurb": "Standing, closer to the stage. Includes a Rs 200 food coupon."
+      "blurb": "Dedicated viewing block near the stage, and a shorter entry queue. Includes a Rs 200 food coupon."
     },
     {
       "code": "GOLD",
-      "name": "Gold",
+      "name": "Gold Access",
       "price": 1699,
       "mrp": 1999,
       "seats": 400,
       "food_coupon": 200,
       "max_discount_percent": 10,
-      "blurb": "Front standing block. Includes a Rs 200 food coupon."
+      "blurb": "Exclusive Gold seating zone. Includes a Rs 200 food coupon."
     },
     {
       "code": "PLATINUM",
-      "name": "Platinum",
+      "name": "Platinum Access",
       "price": 1999,
       "mrp": 2499,
       "seats": 200,
       "food_coupon": 300,
       "max_discount_percent": 10,
-      "blurb": "Best view, seating, separate entry. Includes a Rs 300 food coupon."
+      "blurb": "Sofa seating next to the stage, VIP entry and waiter service. Includes a Rs 300 food coupon."
     }
   ],
 
   "offers": [
     {
       "code": "COUPLE_GOLD",
-      "name": "Couple (Gold)",
+      "name": "Couple Gold Experience",
       "tier": "GOLD",
       "seats": 2,
       "price": 2799,
       "mrp": 3199,
       "food_coupon": 400,
-      "blurb": "Two Gold tickets with seating. Includes a Rs 400 food coupon."
+      "blurb": "Two Gold Access tickets with seating. Includes a Rs 400 food coupon."
     },
     {
       "code": "GOLD_5PLUS1",
-      "name": "Combo (Gold)",
+      "name": "Gold Group Combo",
       "tier": "GOLD",
       "seats": 6,
       "price": 8495,
       "mrp": 11994,
       "food_coupon": 1200,
-      "blurb": "Buy 5 Gold tickets, get the 6th free. Includes a Rs 1,200 food coupon."
+      "blurb": "Buy 5 Gold Access tickets, get the 6th free. Includes Rs 1,200 in food coupons."
     }
   ]
 }

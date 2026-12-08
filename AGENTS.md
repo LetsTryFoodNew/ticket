@@ -363,8 +363,11 @@ Scan check order: bad format → `FAKE`; wrong signature → `FAKE`; ticket not 
 All buyer pages are **mobile-first** (max width ~480px, centered).
 
 ### `/` — Event page
-- Event card: name, date and time (IST), venue, price, seats left.
-  Show "Only N left!" in red when fewer than 20. When sold out, show "Sold out" and disable the form.
+- Event card: name, date and time (IST), venue, price.
+  **Never show how many tickets are left** - not on the poster and not on a ticket type.
+  When something is sold out, show "Sold out" (and disable the form when the whole show is).
+  `seats_left` still comes down from `/api/event`; it is used only to cap the quantity
+  dropdown.
 - Form: name, email, phone (show `+91` before the input), quantity (1 to max).
 - Live total: `2 × ₹500 = ₹1,000`.
 - Submit → `POST /api/orders` → save `{order_id, phone}` in localStorage → go to `/pay/:orderId`.
