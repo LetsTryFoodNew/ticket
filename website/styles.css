@@ -182,6 +182,43 @@ html[data-theme='light'] .icon-btn__sun { display: none; }
 .hero__note { color: var(--muted); font-size: 14.5px; margin: 0; }
 .hero__note strong { color: var(--text); }
 
+/* ---------- countdown ---------- */
+
+.countdown {
+  margin: 22px 0 0; max-width: 470px;
+  padding: 14px 16px 16px;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--surface); box-shadow: var(--shadow);
+}
+.countdown__label {
+  margin: 0 0 11px; font-size: 11.5px; letter-spacing: 0.14em;
+  text-transform: uppercase; color: var(--muted);
+}
+.countdown__clock {
+  display: flex; flex-wrap: nowrap; align-items: stretch; gap: 5px;
+}
+.countdown__unit {
+  flex: 1 1 0; min-width: 0;
+  display: grid; gap: 4px; text-align: center;
+  padding: 10px 4px 9px;
+  border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.countdown__num {
+  font-family: var(--sans); font-size: clamp(21px, 6vw, 29px); font-weight: 700;
+  line-height: 1; color: var(--text);
+  font-variant-numeric: tabular-nums; font-feature-settings: 'tnum' 1;
+}
+.countdown__cap {
+  font-size: clamp(8px, 2.4vw, 9.5px); letter-spacing: 0.06em;
+  text-transform: uppercase; color: var(--muted); white-space: nowrap;
+}
+.countdown__sep {
+  flex: 0 0 auto; display: flex; align-items: center;
+  font-size: 17px; font-weight: 700; line-height: 1; color: var(--gold-1);
+}
+.countdown.is-done .countdown__num { color: var(--muted); }
+
 @media (min-width: 760px) {
   .hero__inner { padding: 86px 20px 64px; }
   .hero__facts { grid-template-columns: repeat(3, 1fr); gap: 22px; }

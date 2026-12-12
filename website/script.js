@@ -110,3 +110,59 @@
       /* The numbers written into the page stay. Nothing to tell the visitor. */
     })
 })()
+
+// ---------- countdown ----------
+// Counts down to a real deadline, not a window that restarts on every load.
+// Change COUNTDOWN_TARGET to move it. Kept in its own block so it still runs
+// when fetch is missing.
+;(function () {
+  'use strict'
+
+  // Booking closes at the end of 24 December 2026, IST. The concert is on
+  // 25 December 2026.
+  var COUNTDOWN_TARGET = '2026-12-24T23:59:59+05:30'
+
+  var box = document.getElementById('countdown')
+  if (!box) return
+
+  var days = box.querySelector('[data-cd="days"]')
+  var hours = box.querySelector('[data-cd="hours"]')
+  var minutes = box.querySelector('[data-cd="minutes"]')
+  var seconds = box.querySelector('[data-cd="seconds"]')
+  var label = box.querySelector('.countdown__label')
+
+  var endsAt = new Date(COUNTDOWN_TARGET).getTime()
+  var timer = null
+
+  function pad(n) {
+    return n < 10 ? '0' + n : String(n)
+  }
+
+  function tick() {
+    // Never show a negative clock if the visitor's device clock is behind.
+    var left = Math.max(0, endsAt - Date.now())
+    if (left === 0) {
+      stop()
+      box.classList.add('is-done')
+      if (label) label.textContent = 'Booking closed'
+    }
+    var total = Math.floor(left / 1000)
+    days.textContent = pad(Math.floor(total / 86400))
+    hours.textContent = pad(Math.floor(total / 3600) % 24)
+    minutes.textContent = pad(Math.floor(total / 60) % 60)
+    seconds.textContent = pad(total % 60)
+  }
+
+  function stop() {
+    if (timer) {
+      clearInterval(timer)
+      timer = null
+    }
+  }
+
+  tick()
+  // Already past the deadline: tick() has set the ended state, so no timer.
+  if (endsAt > Date.now()) timer = setInterval(tick, 1000)
+  // No unmount on a plain page: leaving the page is the closest thing.
+  window.addEventListener('pagehide', stop)
+})()
