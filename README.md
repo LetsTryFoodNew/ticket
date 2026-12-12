@@ -32,7 +32,36 @@ Staff scans QR ──► first scan  → VALID (person goes in)
 
 ---
 
-## 2. Start the backend
+## 2. Quick start from the root folder
+
+One `package.json` at the repo root runs everything. No npm packages are installed at the root.
+
+```bash
+npm run setup          # creates backend/.venv, installs Python + frontend packages
+cp backend/.env.example backend/.env    # then edit the values (see below)
+npm run dev            # backend :8000, frontend :5173, website :3000
+```
+
+Other root commands:
+
+| Command | What it does |
+|---|---|
+| `npm run setup` | create `backend/.venv` (Python 3.11+), install backend + frontend packages |
+| `npm run dev` | start all three together |
+| `npm run dev:backend` | uvicorn on port 8000 |
+| `npm run dev:frontend` | Vite on port 5173 |
+| `npm run dev:website` | static site on port 3000 |
+| `npm run build` | build the frontend |
+| `npm test` | run backend pytest |
+| `npm run seed` / `npm run seed:reset` | demo data |
+
+The scripts in `scripts/` are plain Node, so they work on Windows, macOS and Linux.
+`npm run setup` picks a Python 3.11+ interpreter by itself. Set `PYTHON=/path/to/python3.12`
+to force one.
+
+---
+
+## 3. Start the backend
 
 ```bash
 cd backend
@@ -77,7 +106,7 @@ python -m app.seed --reset    # deletes everything first, then fills
 
 ---
 
-## 3. Start the frontend
+## 4. Start the frontend
 
 ```bash
 cd frontend
@@ -94,7 +123,7 @@ VITE_API_TARGET=http://localhost:8010 npm run dev
 
 ---
 
-## 4. The pages
+## 5. The pages
 
 **Buyer** (works on a phone)
 
@@ -118,7 +147,7 @@ Two logins come from `.env`: `ADMIN_USERNAME` (can do everything) and `GATE_USER
 
 ---
 
-## 5. Try the whole thing in 2 minutes
+## 6. Try the whole thing in 2 minutes
 
 1. Start the backend and the frontend with `EMAIL_MODE=outbox`.
 2. Open `http://localhost:5173` and book **2 tickets**.
@@ -133,7 +162,7 @@ Two logins come from `.env`: `ADMIN_USERNAME` (can do everything) and `GATE_USER
 
 ---
 
-## 5b. Testing with real money (one full round)
+## 6b. Testing with real money (one full round)
 
 Do this once before the show. It costs only the ticket price, and you pay yourself.
 
@@ -164,7 +193,7 @@ show as **FAKE** on another server, which is correct behaviour, not a bug.
 
 ---
 
-## 5c. Sending the ticket to the buyer's phone (WhatsApp)
+## 6c. Sending the ticket to the buyer's phone (WhatsApp)
 
 There are two ways, and the system picks the right one by itself:
 
@@ -208,7 +237,7 @@ The same ticket is also in your email.
 
 **The link must be reachable from the buyer's phone.** While you run on `localhost` the page
 warns you, because a `localhost` link opens nothing on someone else's phone. Start a tunnel
-first (section 9) or host the site.
+first (section 10) or host the site.
 
 ### Automatic: setting it up (about an hour)
 
@@ -314,7 +343,7 @@ Check the provider's own rate card before budgeting; published prices disagree.
 
 ---
 
-## 5d. Buyers you already sold to (spreadsheet import)
+## 6d. Buyers you already sold to (spreadsheet import)
 
 If the sale happened somewhere else — a spreadsheet, a phone call, an older site — bring those
 buyers in and the system makes each one an approved order with a ticket.
@@ -362,12 +391,12 @@ number.
   nothing is written until they are fixed or removed.
 
 Emails are **not** sent unless you add `--email`, so an import cannot accidentally mail 1500
-people. Gmail stops at about 500 a day, so for 1500 use a bulk provider (section 6) or leave
+people. Gmail stops at about 500 a day, so for 1500 use a bulk provider (section 7) or leave
 emails off and let buyers use the page below.
 
 ---
 
-## 5e. "Find my ticket" — no sending needed
+## 6e. "Find my ticket" — no sending needed
 
 Buyers reach `/find`, type the **mobile number** and the **name** they booked with, and their
 QR appears. It works for buyers from the website and from the spreadsheet import alike.
@@ -393,7 +422,7 @@ https://<your-site>/find
 
 ---
 
-## 5f. Ticket types and offers
+## 6f. Ticket types and offers
 
 The show sells four kinds of ticket, each with its **own block of seats**, plus two bundle
 offers. All of it lives in one file, `backend/tiers.json`:
@@ -401,18 +430,21 @@ offers. All of it lives in one file, `backend/tiers.json`:
 | Type | MRP | Price you charge | Seats | Food coupon | Max coupon |
 |---|---|---|---|---|---|
 | General Access | ₹999 | **₹699** | 1,000 | — | 5% |
-| Silver Access | ₹1,599 | **₹1,199** | 600 | ₹200 | 10% |
-| Gold Access | ₹1,999 | **₹1,699** | 400 | ₹200 | 10% |
-| Platinum Access | ₹2,499 | **₹1,999** | 200 | ₹300 | 10% |
+| Silver Access | ₹1,599 | **₹999** | 600 | ₹200 | 10% |
+| Gold Access | ₹1,999 | **₹1,499** | 400 | ₹200 | 10% |
+| Platinum Access | ₹2,499 | **₹1,699** | 200 | ₹300 | 10% |
 | | | | **2,200** | | |
 
 | Offer | What it is | MRP | Price you charge | Food coupon |
 |---|---|---|---|---|
-| Couple Gold Experience | 2 × Gold Access, with seating | ₹3,199 | **₹2,799** | ₹400 |
-| Gold Group Combo | 5 Gold Access + 1 free | ₹11,994 | **₹8,495** | ₹1,200 |
+| Couple Gold Experience | 2 × Gold Access, with seating | ₹3,199 | **₹2,399** | ₹400 |
+| Gold Group Combo | 5 Gold Access + 1 free | ₹11,994 | **₹7,295** | ₹1,200 |
 
-At full capacity the early-bird prices come to **₹24,97,800**; the same seats at MRP would be
+At full capacity the early-bird prices come to **₹22,37,800**; the same seats at MRP would be
 ₹32,57,800.
+
+The food coupon is an **optional add-on**, never part of the price. The buyer turns it on with
+the toggle on the ticket card or in the booking panel, and only then is it added to the total.
 
 ### MRP and the early-bird price
 
@@ -434,7 +466,7 @@ page, the ops page, the ticket picture, the email and the gate scanner all read 
 
 The file is checked when the server starts, and the server **refuses to start** on a mistake
 that would sell tickets wrongly: two types with the same code, a price or seat count of zero,
-a food coupon larger than the price, an `mrp` *below* the price, a `max_discount_percent`
+a negative food coupon, an `mrp` *below* the price, a `max_discount_percent`
 outside 0–100, or an offer pointing at a type that does not exist.
 
 ### Each type has its own seats
@@ -452,7 +484,8 @@ sends is thrown away, because the bundle decides how many seats it holds.
 
 ### Where the type shows up
 
-* **Buyer**: picks a type or an offer on the event page; the total shows the food coupon.
+* **Buyer**: picks a type or an offer on the event page; the total shows the ticket price, plus
+  the food coupon only if the buyer adds it.
 * **Ticket picture, email and WhatsApp**: the type is printed in big letters under the event
   name, with the coupon value below the seat count.
 * **Gate scanner**: the result screen shows **PLATINUM** and the coupon, so staff know where to
@@ -468,7 +501,7 @@ separately and tells you which one to raise.
 
 ---
 
-## 5g. Coupon codes
+## 6g. Coupon codes
 
 A coupon takes a **percentage off one order**. You make them yourself on the ops page —
 no code change, no restart.
@@ -480,12 +513,12 @@ the buyer types, and a percentage. For example *Launch week* / `SAVE10` / 10%.
 **Apply**. The saving is shown straight away, and the total updates:
 
 ```
-2 × Gold at ₹1,699          ₹3,398
-Coupon SAVE10              − ₹339
-To pay                      ₹3,059
+2 × Gold at ₹1,499          ₹2,998
+Coupon SAVE10              − ₹299
+To pay                      ₹2,699
 ```
 
-The UPI QR then asks for ₹3,059, so the operator sees that exact amount in the bank app.
+The UPI QR then asks for ₹2,699, so the operator sees that exact amount in the bank app.
 
 ### How much a code may take off
 
@@ -543,7 +576,7 @@ history of what was charged can still be explained.
 
 ---
 
-## 5h. The event page (the poster)
+## 6h. The event page (the poster)
 
 The home page opens with the show itself, not a form:
 
@@ -600,7 +633,7 @@ that checks nothing is drawn in the margins.
 
 ---
 
-## 5i. The concert website (`website/`)
+## 6i. The concert website (`website/`)
 
 There are **two sites**:
 
@@ -681,7 +714,7 @@ Open `website/index.html` and edit it. It is one file and the sections are comme
 
 ---
 
-## 6. Email
+## 7. Email
 
 | `EMAIL_MODE` | What happens |
 |---|---|
@@ -717,7 +750,7 @@ sending limit (about 500 emails), which is plenty for one show.
 
 ---
 
-## 7. Tests
+## 8. Tests
 
 ```bash
 cd backend
@@ -731,7 +764,7 @@ exact JSON that would have been sent.
 
 ---
 
-## 8. How the safety works
+## 9. How the safety works
 
 - The **amount is always worked out on the server** (`quantity × TICKET_PRICE`). Anything the
   browser sends about money is ignored.
@@ -751,7 +784,7 @@ exact JSON that would have been sent.
 
 ---
 
-## 9. Testing the camera on a real phone
+## 10. Testing the camera on a real phone
 
 Browsers only allow the camera on `https` or `localhost`. To use a real phone:
 
@@ -763,7 +796,7 @@ Then add the tunnel host to `server.allowedHosts` in `frontend/vite.config.js`.
 
 ---
 
-## 10. Common problems
+## 11. Common problems
 
 | Problem | What to do |
 |---|---|
@@ -775,9 +808,9 @@ Then add the tunnel host to `server.allowedHosts` in `frontend/vite.config.js`.
 
 ---
 
-## 11. Not included (on purpose)
+## 12. Not included (on purpose)
 
 Payment gateway with auto-approval, one QR per seat, offline gate scanning, refund flow, and
 hosting with Postgres + HTTPS. See section 18 of `claude.md`.
 
-(WhatsApp tickets *were* on this list and have since been built — see section 5c.)
+(WhatsApp tickets *were* on this list and have since been built — see section 6c.)

@@ -22,3 +22,6 @@ dist/
 Thumbs.db
 .idea/
 .vscode/
+
+# CodeGraph index
+.codegraph/
