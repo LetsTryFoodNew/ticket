@@ -24,7 +24,7 @@ class TierOut(BaseModel):
     price: int          # per seat, whole rupees - what the buyer pays
     mrp: int = 0        # list price, shown struck through; 0 = none
     saving: int = 0     # mrp - price, per seat
-    food_coupon: int = 0  # rupees usable at the food stalls, per seat
+    food_coupon: int = 0  # optional food coupon add-on, rupees per seat (0 = not offered)
     seats: int = 0      # how many exist in total
     seats_left: int = 0
     sold_out: bool = False
@@ -141,6 +141,9 @@ class OrderCreate(BaseModel):
     # A discount code. Only the code travels: the percentage and the rupees
     # off are looked up on the server.
     coupon: str | None = None
+    # Opt in to the food coupon add-on. Off unless the buyer asks for it, and
+    # the amount comes from tiers.json - never from the browser.
+    food_coupon: bool = False
 
     @field_validator("tier", "offer", "coupon")
     @classmethod
@@ -279,6 +282,8 @@ class CouponCheckIn(BaseModel):
     tier: str | None = None
     offer: str | None = None
     quantity: int = Field(default=1, ge=1, le=50)
+    # Same opt-in as the order, so the quote matches what will be charged.
+    food_coupon: bool = False
 
     @field_validator("code", "tier", "offer")
     @classmethod

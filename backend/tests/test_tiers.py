@@ -77,9 +77,9 @@ def test_a_broken_catalogue_is_refused(tmp_path: Path) -> None:
 
     worse = tmp_path / "worse.json"
     worse.write_text(json.dumps({
-        "tiers": [{"code": "A", "name": "A", "price": 100, "seats": 5, "food_coupon": 500}],
+        "tiers": [{"code": "A", "name": "A", "price": 100, "seats": 5, "food_coupon": -50}],
     }))
-    with pytest.raises(ValueError, match="food coupon cannot be more than the price"):
+    with pytest.raises(ValueError, match="food coupon add-on cannot be negative"):
         load(worse)
 
 
@@ -89,12 +89,12 @@ def test_a_broken_catalogue_is_refused(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "tier,quantity,expected_amount,expected_coupon",
-    [("GENERAL", 1, 699, 0), ("GENERAL", 3, 2097, 0),
-     ("FANZONE", 2, 2198, 400), ("VIP", 2, 3198, 600)],
+    "tier,quantity,expected_amount",
+    [("GENERAL", 1, 699), ("GENERAL", 3, 2097),
+     ("FANZONE", 2, 2198), ("VIP", 2, 3198)],
 )
 def test_the_server_works_out_the_price(
-    client: TestClient, tier: str, quantity: int, expected_amount: int, expected_coupon: int
+    client: TestClient, tier: str, quantity: int, expected_amount: int
 ) -> None:
     body = buy(client, tier=tier, quantity=quantity).json()
     assert body["amount"] == expected_amount
@@ -102,11 +102,30 @@ def test_the_server_works_out_the_price(
 
     view = client.get(f"/api/orders/{body['order_id']}?phone={BUYER['phone']}").json()
     assert view["tier_code"] == tier
+    assert view["food_coupon"] == 0          # the add-on is off by default
+
+
+@pytest.mark.parametrize(
+    "tier,quantity,expected_amount,expected_coupon",
+    [("FANZONE", 2, 2598, 400), ("VIP", 2, 3798, 600)],
+)
+def test_the_food_coupon_is_an_optional_add_on(
+    client: TestClient, tier: str, quantity: int, expected_amount: int, expected_coupon: int
+) -> None:
+    body = buy(client, tier=tier, quantity=quantity, food_coupon=True).json()
+    assert body["amount"] == expected_amount
+
+    view = client.get(f"/api/orders/{body['order_id']}?phone={BUYER['phone']}").json()
     assert view["food_coupon"] == expected_coupon
 
 
+def test_general_access_has_no_food_coupon_to_add(client: TestClient) -> None:
+    body = buy(client, tier="GENERAL", quantity=2, food_coupon=True).json()
+    assert body["amount"] == 1398            # nothing to add
+
+
 def test_a_price_sent_by_the_browser_is_ignored(client: TestClient) -> None:
-    body = buy(client, tier="VIP", quantity=1, amount=1, price=1, food_coupon=99999).json()
+    body = buy(client, tier="VIP", quantity=1, amount=1, price=1, food_coupon=False).json()
     assert body["amount"] == 1599
 
 
@@ -133,7 +152,7 @@ def test_couple_offer_is_two_vip_seats_for_one_price(client: TestClient, db: Ses
     assert order.quantity == 2
     assert order.tier_code == "VIP"
     assert order.offer_code == "COUPLE_VIP"
-    assert order.food_coupon == 500
+    assert order.food_coupon == 0        # add-on is off unless asked for
 
 
 def test_combo_offer_gives_six_seats_for_the_price_of_five(
@@ -144,7 +163,7 @@ def test_combo_offer_gives_six_seats_for_the_price_of_five(
 
     order = db.execute(select(Order).where(Order.id == body["order_id"])).scalar_one()
     assert order.quantity == 6
-    assert order.food_coupon == 1200
+    assert order.food_coupon == 0        # add-on is off unless asked for
 
 
 def test_an_offer_ignores_the_quantity_the_browser_sends(client: TestClient, db: Session) -> None:
@@ -232,7 +251,7 @@ def test_stats_are_broken_down_by_type(client: TestClient) -> None:
     assert body["total_seats"] == 20
     assert body["sold_seats"] == 5
     assert body["revenue"] == 3198 + 2097
-    assert body["food_coupons"] == 600           # VIP only
+    assert body["food_coupons"] == 0             # nobody asked for the add-on
 
     by_code = {row["code"]: row for row in body["tiers"]}
     assert by_code["VIP"]["sold_seats"] == 2 and by_code["VIP"]["revenue"] == 3198
@@ -250,7 +269,7 @@ def test_the_orders_table_shows_the_type_and_offer(client: TestClient) -> None:
     row = next(r for r in rows if r["order_id"] == order_id)
     assert row["tier_name"] == "VIP Pass"
     assert row["offer_name"] == "Couple Entry"
-    assert row["food_coupon"] == 500
+    assert row["food_coupon"] == 0
     assert row["quantity"] == 2
 
 
@@ -265,7 +284,7 @@ def test_the_gate_is_told_which_type_it_is(client: TestClient) -> None:
     ).json()
     assert body["result"] == "VALID"
     assert body["tier_name"] == "VIP Pass"     # staff must know where to send them
-    assert body["food_coupon"] == 600
+    assert body["food_coupon"] == 0
     assert body["seats"] == 2
 
 
@@ -307,7 +326,7 @@ def test_an_order_with_no_type_counts_as_the_first_one(
 
 
 def test_the_ticket_email_names_the_type_and_coupon(client: TestClient, db: Session) -> None:
-    order_id = buy(client, offer="COUPLE_VIP").json()["order_id"]
+    order_id = buy(client, offer="COUPLE_VIP", food_coupon=True).json()["order_id"]
     approve(client, order_id)
 
     rows = client.get("/api/admin/emails", headers=admin_headers(client)).json()

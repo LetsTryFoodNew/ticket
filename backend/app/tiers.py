@@ -35,7 +35,7 @@ class Tier:
     name: str
     price: int          # whole rupees, per seat - what the buyer actually pays
     seats: int          # how many exist in total
-    food_coupon: int    # rupees of the price usable at the food stalls, per seat
+    food_coupon: int    # optional food coupon add-on, rupees per seat (0 = not offered)
     # The higher list price, shown struck through next to `price`. 0 means
     # there is no "was" price to show.
     mrp: int = 0
@@ -64,7 +64,7 @@ class Offer:
     tier: str           # the tier code the seats come out of
     seats: int
     price: int          # whole rupees for the WHOLE bundle
-    food_coupon: int    # rupees for the whole bundle
+    food_coupon: int    # optional food coupon add-on, rupees for the whole bundle
     mrp: int = 0        # list price for the whole bundle, shown struck through
     blurb: str = ""
 
@@ -155,9 +155,9 @@ def _check(catalogue: Catalogue) -> None:
     for tier in catalogue.tiers:
         if tier.price <= 0 or tier.seats <= 0:
             raise ValueError(f"Ticket type {tier.code} needs a price and seats above zero.")
-        if tier.food_coupon < 0 or tier.food_coupon > tier.price:
+        if tier.food_coupon < 0:
             raise ValueError(
-                f"Ticket type {tier.code}: the food coupon cannot be more than the price."
+                f"Ticket type {tier.code}: the food coupon add-on cannot be negative."
             )
         if not 0 <= tier.max_discount_percent <= 100:
             raise ValueError(
@@ -177,6 +177,8 @@ def _check(catalogue: Catalogue) -> None:
             raise ValueError(f"Offer {offer.code} wants more seats than that type has.")
         if offer.mrp and offer.mrp < offer.price:
             raise ValueError(f"Offer {offer.code}: the MRP cannot be lower than the price.")
+        if offer.food_coupon < 0:
+            raise ValueError(f"Offer {offer.code}: the food coupon add-on cannot be negative.")
 
 
 def load(path: Path | None = None) -> Catalogue:

@@ -178,7 +178,7 @@ class Priced:
     seats: int
     full_amount: int        # before any discount code
     amount: int             # what the buyer actually pays
-    food_coupon: int
+    food_coupon: int        # add-on actually charged (0 when not opted in)
     coupon: Coupon | None
     discount: int
 
@@ -207,7 +207,11 @@ def pick_tier_and_offer(
 
 
 def base_price(tier: Tier, offer: Offer | None, quantity: int) -> tuple[int, int, int]:
-    """Seats, rupees and food coupon before any discount code.
+    """Seats, ticket rupees and the food coupon add-on, before any discount.
+
+    The third number is what the buyer WOULD pay for food coupons if they opt
+    in. It is not part of the ticket price: `price_order` only charges it when
+    the order asks for it.
 
     An offer is one fixed bundle, so its price is for the whole thing.
     """
@@ -220,16 +224,21 @@ def price_order(db: Session, data: OrderCreate) -> Priced:
     """Work out type, offer, seats, amount, food coupon and discount.
 
     Nothing the browser sends about money is used. The browser picks a ticket
-    type or an offer by its code and may name a coupon code; every rupee
-    comes from tiers.json and the coupons table.
+    type or an offer by its code, says whether it wants the food coupon
+    add-on, and may name a coupon code; every rupee comes from tiers.json and
+    the coupons table.
     """
     tier, offer = pick_tier_and_offer(data.tier, data.offer)
-    seats, full_amount, food_coupon = base_price(tier, offer, data.quantity)
+    seats, ticket_amount, addon = base_price(tier, offer, data.quantity)
+    # Off unless the buyer asked for it. The amount is the catalogue's.
+    addon = addon if data.food_coupon else 0
+    full_amount = ticket_amount + addon
 
     coupon: Coupon | None = None
     discount = 0
     if data.coupon:
-        applied = coupons_service.apply(db, data.coupon, tier, full_amount)
+        # A code takes money off the tickets, never off the food coupons.
+        applied = coupons_service.apply(db, data.coupon, tier, ticket_amount)
         coupon, discount = applied.coupon, applied.discount
 
     return Priced(
@@ -238,7 +247,7 @@ def price_order(db: Session, data: OrderCreate) -> Priced:
         seats=seats,
         full_amount=full_amount,
         amount=full_amount - discount,
-        food_coupon=food_coupon,
+        food_coupon=addon,
         coupon=coupon,
         discount=discount,
     )
@@ -252,8 +261,10 @@ def quote_coupon(db: Session, data: CouponCheckIn) -> CouponCheckOut:
     the database - this only tells the browser what the server already knows.
     """
     tier, offer = pick_tier_and_offer(data.tier, data.offer)
-    _seats, full_amount, _food = base_price(tier, offer, data.quantity)
-    applied = coupons_service.apply(db, data.code, tier, full_amount)
+    _seats, ticket_amount, addon = base_price(tier, offer, data.quantity)
+    addon = addon if data.food_coupon else 0
+    full_amount = ticket_amount + addon
+    applied = coupons_service.apply(db, data.code, tier, ticket_amount)
     return CouponCheckOut(
         code=applied.coupon.code,
         name=applied.coupon.name,
@@ -261,7 +272,7 @@ def quote_coupon(db: Session, data: CouponCheckIn) -> CouponCheckOut:
         capped_from=applied.capped_from,
         amount=full_amount,
         discount=applied.discount,
-        final_amount=applied.final_amount,
+        final_amount=full_amount - applied.discount,
     )
 
 

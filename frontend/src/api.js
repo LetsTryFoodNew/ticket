@@ -77,10 +77,10 @@ export const api = {
     }),
   // Asks the server what a discount code is worth. The browser never works
   // out a discount itself: it only shows what the server says.
-  checkCoupon: ({ code, tier, offer, quantity }) =>
+  checkCoupon: ({ code, tier, offer, quantity, food_coupon }) =>
     request('/api/coupons/check', {
       method: 'POST',
-      body: { code, tier, offer, quantity },
+      body: { code, tier, offer, quantity, food_coupon },
       auth: false,
     }),
   findTicket: (phone, name) =>

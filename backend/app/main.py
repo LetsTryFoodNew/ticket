@@ -52,7 +52,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
             "  %-10s Rs.%-5s (MRP Rs.%-5s) x %4s seats  max off %2s%%%s",
             tier.name, tier.price, tier.mrp or tier.price, tier.seats,
             tier.max_discount_percent,
-            f"  Rs.{tier.food_coupon} food coupon" if tier.food_coupon else "",
+            f"  optional Rs.{tier.food_coupon} food coupon" if tier.food_coupon else "",
         )
     for offer in catalogue.offers:
         logger.info(

@@ -209,7 +209,9 @@ def read_file(path: Path, db: Session) -> Report:
                 Row(
                     line, name[:60], phone, email[:255], quantity, amount, utr, ref[:80],
                     tier_code=tier.code,
-                    food_coupon=tier.food_coupon * max(quantity, 0),
+                    # The food coupon is an optional add-on now, and the sheet
+                    # has no column for it. Record none rather than guess.
+                    food_coupon=0,
                 )
             )
 
