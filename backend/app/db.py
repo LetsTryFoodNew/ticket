@@ -103,6 +103,18 @@ LATER_INDEXES: list[tuple[str, str, str, bool]] = [
     ("ix_orders_coupon_code", "orders", "coupon_code", False),
 ]
 
+# Columns that used to be required and are not any more.
+#
+# A database made before the change still has NOT NULL on them, so it would
+# refuse a row the model now allows. Postgres drops the constraint in place.
+# SQLite cannot, without rebuilding the whole table - so there we only say
+# so, loudly, because every SQLite database here is a demo or a test and the
+# cure is to delete the file and let it be made again.
+LATER_NULLABLE: list[tuple[str, str]] = [
+    # table, column
+    ("orders", "email"),
+]
+
 
 def add_missing_columns() -> None:
     """Bring an older database up to date with the models."""
@@ -129,6 +141,50 @@ def add_missing_columns() -> None:
             kind = "UNIQUE INDEX" if unique else "INDEX"
             connection.execute(text(f"CREATE {kind} IF NOT EXISTS {name} ON {table} ({column})"))
             logger.info("Added missing index %s", name)
+
+    _relax_columns(inspector, tables)
+
+
+def _relax_columns(inspector: Any, tables: set[str]) -> None:
+    """Drop NOT NULL from columns that are optional now.
+
+    In its own transaction, and never fatal: the app must still start if the
+    database will not let go of the constraint. A failure here only means
+    rows that leave the column empty are refused, which is loud enough on its
+    own and far better than a service that will not boot.
+    """
+    from sqlalchemy import text
+
+    for table, column in LATER_NULLABLE:
+        if table not in tables:
+            continue   # create_all will make it the right way round
+        found = [col for col in inspector.get_columns(table) if col["name"] == column]
+        if not found or found[0]["nullable"]:
+            continue
+
+        if engine.dialect.name != "postgresql":
+            # SQLite cannot drop a NOT NULL without rebuilding the table, and
+            # every SQLite database here is a demo or a test, so the cure is
+            # to delete the file and let it be made again.
+            logger.warning(
+                "%s.%s is still NOT NULL in this database, but it is optional now. "
+                "SQLite cannot drop that. Delete the database file and let it be "
+                "made again, or orders with no %s will be refused.",
+                table, column, column,
+            )
+            continue
+
+        try:
+            with engine.begin() as connection:
+                connection.execute(
+                    text(f"ALTER TABLE {table} ALTER COLUMN {column} DROP NOT NULL")
+                )
+            logger.info("Column %s.%s is no longer required", table, column)
+        except Exception:  # noqa: BLE001 - never stop the app from starting
+            logger.exception(
+                "Could not make %s.%s optional. Rows without one will be refused.",
+                table, column,
+            )
 
 
 def create_all() -> None:

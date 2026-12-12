@@ -1,5 +1,6 @@
 {
   "_comment": "A small multi-type catalogue for the ticket-type tests. Same shape as the real tiers.json, smaller numbers so sell-out is quick to reach.",
+  "food_coupon_bonus_percent": 10,
   "tiers": [
     { "code": "GENERAL", "name": "General Entry", "price": 699,  "seats": 10, "food_coupon": 0,   "coupon_allowed": false, "blurb": "Standing" },
     { "code": "FANZONE", "name": "Fan Zone",      "price": 1099, "seats": 6,  "food_coupon": 200, "blurb": "Closer" },

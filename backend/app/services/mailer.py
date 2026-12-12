@@ -55,7 +55,7 @@ class BuiltEmail:
     """One ready email, before it is saved or sent."""
 
     kind: str
-    to_address: str
+    to_address: str | None   # None when the buyer gave no email address
     subject: str
     text: str
     html_preview: str                     # QR as data: URL (for the ops page)
@@ -140,11 +140,12 @@ def build_ticket(order: Order, ticket: Ticket) -> BuiltEmail:
     qr_text = ticket_qr_text(ticket.id)
     date_text = pretty_datetime(settings.event_date)
     tier = get_catalogue().tier(order.tier_code)
-    coupon = order.food_coupon or 0
+    # What the stall honours, which is the rupees paid plus the bonus.
+    coupon = get_catalogue().coupon_value(order.food_coupon or 0)
     tier_line = tier.name if len(get_catalogue().tiers) > 1 else ""
     coupon_html = (
         '<p style="margin:4px 0 0;font-size:15px;">'
-        f"Food coupon: Rs {coupon:,} to spend at the food stalls.</p>"
+        f"Benefit coupon: Rs {coupon:,} to spend at the food stalls.</p>"
         if coupon
         else ""
     )
@@ -169,7 +170,7 @@ def build_ticket(order: Order, ticket: Ticket) -> BuiltEmail:
         f"Ticket ID: {ticket.id}\n"
         + (f"Ticket type: {tier.name}\n" if tier_line else "")
         + f"Seats: {ticket.seats}\n"
-        + (f"Food coupon: Rs {coupon:,}\n" if coupon else "")
+        + (f"Benefit coupon: Rs {coupon:,}\n" if coupon else "")
         + f"When: {date_text}\n"
         f"Where: {settings.event_venue}\n\n"
         "The QR code is attached to this email. Show it at the gate.\n"
@@ -184,7 +185,7 @@ def build_ticket(order: Order, ticket: Ticket) -> BuiltEmail:
         html_preview=html_preview,
         html_send=html_send,
         attachment=qr.ticket_png(
-            qr_text, ticket.id, ticket.seats, tier_name=tier_line or None, food_coupon=coupon
+            qr_text, ticket.id, ticket.seats, tier_name=tier_line or None, coupon_value=coupon
         ),
         attachment_name=f"ticket-{ticket.id}.png",
     )
@@ -261,8 +262,19 @@ def record_and_send(db: Session, order_id: str, built: BuiltEmail) -> None:
     """Save the email, then send it if EMAIL_MODE is `smtp`.
 
     The row is saved first, so even a crash while sending leaves a record.
+
+    An order may have no email address: giving one is optional, and that
+    buyer reads the ticket on the My ticket page instead. There is nothing to
+    send and nobody to send it to, so stop before writing a row with no
+    recipient.
     """
     from app.models import Email  # local import keeps the import graph simple
+
+    if not built.to_address:
+        logger.info(
+            "Order %s has no email address - no %s email to send.", order_id, built.kind
+        )
+        return
 
     row = Email(
         order_id=order_id,

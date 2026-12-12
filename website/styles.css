@@ -380,6 +380,17 @@ html[data-theme='dark'] .pill { color: var(--gold-2); }
 .faq details[open] summary::after { content: '−'; }
 .faq p { margin: 10px 0 0; color: var(--muted); font-size: 15px; }
 
+/* ---------- note card ---------- */
+
+.note-card {
+  background: var(--surface); border: 1px solid var(--line);
+  border-left: 3px solid var(--gold-1);
+  border-radius: var(--radius); padding: 20px 22px; margin: -14px 0 20px;
+  max-width: 68ch;
+}
+.note-card h3 { margin: 0 0 8px; font-size: 19px; }
+.note-card p { margin: 0; font-size: 15.5px; }
+
 /* ---------- contact ---------- */
 
 .address {

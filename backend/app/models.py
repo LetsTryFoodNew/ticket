@@ -34,7 +34,9 @@ class Order(Base):
 
     id: Mapped[str] = mapped_column(String(16), primary_key=True)
     name: Mapped[str] = mapped_column(String(60))
-    email: Mapped[str] = mapped_column(String(255), index=True)
+    # Optional: a buyer with no email address gets the ticket from the
+    # My ticket page instead, with the order ID and this phone number.
+    email: Mapped[str | None] = mapped_column(String(255), index=True, nullable=True)
     phone: Mapped[str] = mapped_column(String(10), index=True)
     quantity: Mapped[int] = mapped_column(Integer)
     amount: Mapped[int] = mapped_column(Integer)  # whole rupees, never float

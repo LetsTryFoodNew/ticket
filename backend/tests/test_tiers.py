@@ -7,6 +7,7 @@ plus the Couple and Combo offers.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from pathlib import Path
 
@@ -333,8 +334,10 @@ def test_the_ticket_email_names_the_type_and_coupon(client: TestClient, db: Sess
     row = next(r for r in rows if r["kind"] == "ticket" and r["order_id"] == order_id)
     body = client.get(f"/api/admin/emails/{row['id']}", headers=admin_headers(client)).json()
     assert "VIP Pass" in body["html_preview"]
-    assert "2,599" in body["html_preview"] or "Food coupon" in body["html_preview"]
-    assert "500" in body["html_preview"]
+    # Rs 500 was paid for the coupon; the stall honours Rs 550, so that is
+    # the number the email and the ticket carry.
+    assert "Benefit coupon: Rs 550" in body["html_preview"]
+    assert "Rs 500" not in body["html_preview"]
 
 
 def test_a_long_venue_does_not_run_off_the_ticket(client: TestClient, monkeypatch) -> None:
@@ -361,3 +364,63 @@ def test_a_long_venue_does_not_run_off_the_ticket(client: TestClient, monkeypatc
     for x in (margin // 2, picture.width - 1 - margin // 2):
         column = {pixels[x, y] for y in range(4, picture.height - 4)}
         assert column == {(255, 255, 255)}, f"ink found in the margin at x={x}"
+
+
+# --------------------------------------------------------------------------
+# the benefit coupon: worth more than it costs
+# --------------------------------------------------------------------------
+
+
+def test_the_benefit_coupon_is_worth_more_than_it_costs(client: TestClient) -> None:
+    body = client.get("/api/event").json()
+    by_code = {tier["code"]: tier for tier in body["tiers"]}
+
+    # 10% on top, from food_coupon_bonus_percent in the catalogue
+    assert (by_code["FANZONE"]["food_coupon"], by_code["FANZONE"]["coupon_value"]) == (200, 220)
+    assert (by_code["VIP"]["food_coupon"], by_code["VIP"]["coupon_value"]) == (300, 330)
+    # A type with no add-on has nothing to be worth
+    assert (by_code["GENERAL"]["food_coupon"], by_code["GENERAL"]["coupon_value"]) == (0, 0)
+
+    offers = {offer["code"]: offer for offer in body["offers"]}
+    assert (offers["COUPLE_VIP"]["food_coupon"], offers["COUPLE_VIP"]["coupon_value"]) == (500, 550)
+
+
+def test_the_bonus_is_given_but_never_charged_for(client: TestClient, db: Session) -> None:
+    """The buyer pays the coupon's price. The stall honours its value."""
+    order_id = buy(client, tier="VIP", quantity=2, food_coupon=True).json()["order_id"]
+
+    order = db.execute(select(Order).where(Order.id == order_id)).scalar_one()
+    assert order.food_coupon == 600                  # 2 x Rs 300 paid
+    assert order.amount == 2 * 1599 + 600            # the bonus costs nothing
+
+    view = client.get(f"/api/orders/{order_id}", params={"phone": BUYER["phone"]}).json()
+    assert view["food_coupon"] == 600
+    assert view["coupon_value"] == 660               # 2 x Rs 330 to spend
+
+
+def test_no_add_on_means_nothing_to_spend(client: TestClient) -> None:
+    order_id = buy(client, tier="VIP", quantity=1).json()["order_id"]
+    view = client.get(f"/api/orders/{order_id}", params={"phone": BUYER["phone"]}).json()
+    assert (view["food_coupon"], view["coupon_value"]) == (0, 0)
+
+
+def test_the_bonus_is_rounded_down() -> None:
+    """Whole rupees only - the stall cannot give change in paise."""
+    catalogue = load(Path(__file__).resolve().parent / "tiers_multi.json")
+
+    seven = dataclasses.replace(catalogue, food_coupon_bonus_percent=7)
+    assert seven.coupon_value(150) == 160            # 10.5 of bonus becomes 10
+    assert seven.coupon_value(0) == 0
+
+    # Turning the bonus off leaves the coupon worth exactly what it cost.
+    assert dataclasses.replace(catalogue, food_coupon_bonus_percent=0).coupon_value(200) == 200
+
+
+def test_the_stalls_are_owed_the_value_not_the_takings(client: TestClient) -> None:
+    """Staff reconcile against what the stalls honour, not what we banked."""
+    order_id = buy(client, tier="VIP", quantity=1, food_coupon=True).json()["order_id"]
+    approve(client, order_id)
+
+    stats = client.get("/api/admin/stats", headers=admin_headers(client)).json()
+    assert stats["food_coupons"] == 300              # collected
+    assert stats["coupon_value_owed"] == 330         # owed at the stalls

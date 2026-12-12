@@ -92,7 +92,18 @@ export default function PayPage() {
           <div className="card">
             <h1>Order received!</h1>
             <p>
-              We are checking your payment. Your ticket will come to <strong>{order.email}</strong>.
+              We are checking your payment.{' '}
+              {order.email ? (
+                <>
+                  Your ticket will come to <strong>{order.email}</strong>.
+                </>
+              ) : (
+                <>
+                  You gave no email, so your ticket waits for you on{' '}
+                  <Link to="/find">Find my ticket</Link> — open it with your name and mobile
+                  number. Your order number is <strong>{order.order_id}</strong>.
+                </>
+              )}
             </p>
             <Link to={`/ticket/${order.order_id}`}>
               <button type="button" className="btn--block">Go to my ticket</button>

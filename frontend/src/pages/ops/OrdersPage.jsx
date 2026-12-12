@@ -97,7 +97,10 @@ export default function OrdersPage() {
         approveRef.length === 12 ? approveRef : undefined,
       )
       setNote(
-        `Order ${row.order_id} approved. Ticket ${row.ticket_id} emailed to ${row.email}` +
+        `Order ${row.order_id} approved. Ticket ${row.ticket_id} ` +
+          (row.email
+            ? `emailed to ${row.email}`
+            : 'is waiting on Find my ticket (this buyer gave no email)') +
           (autoWhatsapp ? ` and sent on WhatsApp to ${row.phone}.` : '.'),
       )
       setApproving(null)
@@ -242,7 +245,11 @@ export default function OrdersPage() {
           )}
           {stats.food_coupons > 0 && (
             <p className="muted small" style={{ padding: '8px 14px', margin: 0 }}>
-              Food coupons owed on approved orders: <strong>{rupees(stats.food_coupons)}</strong>
+              Benefit coupons the stalls must honour:{' '}
+              <strong>{rupees(stats.coupon_value_owed || stats.food_coupons)}</strong>
+              {stats.coupon_value_owed > stats.food_coupons && (
+                <> — {rupees(stats.food_coupons)} collected, the rest is the 10% bonus</>
+              )}
             </p>
           )}
         </div>
@@ -336,7 +343,7 @@ export default function OrdersPage() {
                   <td>
                     {row.name}
                     <div className="muted small">{row.phone}</div>
-                    <div className="muted small">{row.email}</div>
+                    <div className="muted small">{row.email || 'no email'}</div>
                   </td>
                   <td>
                     {row.tier_name || '—'}
@@ -344,7 +351,12 @@ export default function OrdersPage() {
                       <div className="muted small">{row.offer_name}</div>
                     )}
                     {row.food_coupon > 0 && (
-                      <div className="muted small">coupon {rupees(row.food_coupon)}</div>
+                      <div className="muted small">
+                        benefit {rupees(row.coupon_value || row.food_coupon)}
+                        {row.coupon_value > row.food_coupon && (
+                          <> (paid {rupees(row.food_coupon)})</>
+                        )}
+                      </div>
                     )}
                   </td>
                   <td>{row.quantity}</td>
@@ -487,7 +499,7 @@ export default function OrdersPage() {
               <div style={{ marginTop: 6 }}>
                 <strong>{approving.name}</strong>
                 <div className="muted small">{approving.phone}</div>
-                <div className="muted small">{approving.email}</div>
+                <div className="muted small">{approving.email || 'no email given'}</div>
               </div>
               <div className="muted small mono" style={{ marginTop: 6 }}>
                 note: {approving.order_id}
@@ -514,7 +526,9 @@ export default function OrdersPage() {
               </div>
             </div>
             <p className="muted small">
-              The ticket will be made and emailed to {approving.email}.
+              {approving.email
+                ? `The ticket will be made and emailed to ${approving.email}.`
+                : 'This buyer gave no email. The ticket will be made, and they open it on the Find my ticket page with their name and mobile number.'}
             </p>
           </>
         )}

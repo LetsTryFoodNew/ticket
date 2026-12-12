@@ -427,24 +427,36 @@ https://<your-site>/find
 The show sells four kinds of ticket, each with its **own block of seats**, plus two bundle
 offers. All of it lives in one file, `backend/tiers.json`:
 
-| Type | MRP | Price you charge | Seats | Food coupon | Max coupon |
+| Type | MRP | Price you charge | Seats | Benefit coupon | Max coupon |
 |---|---|---|---|---|---|
 | General Access | ₹999 | **₹699** | 1,000 | — | 5% |
-| Silver Access | ₹1,599 | **₹999** | 600 | ₹200 | 10% |
-| Gold Access | ₹1,999 | **₹1,499** | 400 | ₹200 | 10% |
-| Platinum Access | ₹2,499 | **₹1,699** | 200 | ₹300 | 10% |
+| Silver Access | ₹1,599 | **₹999** | 600 | ₹200 → ₹220 | 10% |
+| Gold Access | ₹1,999 | **₹1,499** | 400 | ₹200 → ₹220 | 10% |
+| Platinum Access | ₹2,499 | **₹1,699** | 200 | ₹300 → ₹330 | 10% |
 | | | | **2,200** | | |
 
-| Offer | What it is | MRP | Price you charge | Food coupon |
+| Offer | What it is | MRP | Price you charge | Benefit coupon |
 |---|---|---|---|---|
-| Couple Gold Experience | 2 × Gold Access, with seating | ₹3,199 | **₹2,399** | ₹400 |
-| Gold Group Combo | 5 Gold Access + 1 free | ₹11,994 | **₹7,295** | ₹1,200 |
+| Couple Gold Experience | 2 × Gold Access, with seating | ₹3,199 | **₹2,399** | ₹400 → ₹440 |
+| Gold Group Combo | 5 Gold Access + 1 free | ₹11,994 | **₹7,295** | ₹1,200 → ₹1,320 |
 
 At full capacity the early-bird prices come to **₹22,37,800**; the same seats at MRP would be
 ₹32,57,800.
 
-The food coupon is an **optional add-on**, never part of the price. The buyer turns it on with
-the toggle on the ticket card or in the booking panel, and only then is it added to the total.
+### The benefit coupon
+
+The coupon is an **optional add-on**, never part of the ticket price. The buyer turns it on
+with the toggle on the ticket card or in the booking panel, and only then is it added to the
+total.
+
+It is worth **more than it costs**. `food_coupon_bonus_percent` at the top of `tiers.json`
+(10 today) is added on top, so ₹200 paid buys ₹220 at the stalls and ₹300 buys ₹330. The
+rupees **paid** are what is charged and what is stored on the order; the **value** is worked
+out from them and is the number on the ticket, in the email, on the gate screen and in the
+ops total. Set the bonus to `0` and a coupon is worth exactly what it cost.
+
+The ops stats show both: `food_coupons` is what you banked, `coupon_value_owed` is what the
+stalls will hand over. Reconcile against the second one.
 
 ### MRP and the early-bird price
 
@@ -722,6 +734,17 @@ Open `website/index.html` and edit it. It is one file and the sections are comme
 | `smtp` | The email is really sent with STARTTLS, and the result (sent / failed) is saved. |
 
 Every email is saved in the database in both modes, so there is always a record.
+
+### Buyers with no email address
+
+The email box on the booking form is **optional**. An order without one is a normal order:
+it is paid for, approved and given a ticket exactly the same way. The only difference is
+that nothing is sent and **no row is written to the emails table** — there is no address to
+send to, so a "saved" row would be a lie.
+
+Those buyers read their ticket on **Find my ticket** (`/find`) with the name and mobile
+number they booked with. The ops table shows "no email" in the buyer column, and the approve
+dialog says so too, so an operator is never left wondering why no email went out.
 
 ### Sending real emails with Gmail
 

@@ -53,6 +53,7 @@ def event(db: Session = Depends(get_db)) -> EventOut:
             name=tier.name,
             price=tier.price,
             food_coupon=tier.food_coupon,
+            coupon_value=catalogue.coupon_value(tier.food_coupon),
             seats=tier.seats,
             mrp=tier.mrp,
             saving=tier.saving,
@@ -83,6 +84,7 @@ def event(db: Session = Depends(get_db)) -> EventOut:
                 normal_price=normal,
                 saving=max(0, normal - offer.price),
                 food_coupon=offer.food_coupon,
+                coupon_value=catalogue.coupon_value(offer.food_coupon),
                 available=left_by_tier[tier.code] >= offer.seats,
                 blurb=offer.blurb,
             )
@@ -209,7 +211,7 @@ def download_ticket(
         ticket.id,
         ticket.seats,
         tier_name=get_catalogue().tier(order.tier_code).name,
-        food_coupon=order.food_coupon or 0,
+        coupon_value=get_catalogue().coupon_value(order.food_coupon or 0),
     )
     return Response(
         content=image,

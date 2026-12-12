@@ -226,6 +226,7 @@ def scan_ticket(db: Session, qr_text: str, by: str) -> ScanOut:
             seats=ticket.seats,
             tier_name=tier.name,
             food_coupon=order.food_coupon or 0,
+            coupon_value=get_catalogue().coupon_value(order.food_coupon or 0),
             used_at=iso_local(used_at),
             scanned_by=by,
         )

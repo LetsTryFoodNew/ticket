@@ -9,9 +9,11 @@ import { longDate, posterTime, rupees } from '../../format.js'
 
 const EMPTY_FORM = { name: '', email: '', phone: '', quantity: 1 }
 
-// The food coupon add-on. One component for the pricing cards and the booking
-// panel, so both read and write the same `foodCoupon` state and never drift.
-function AddonToggle({ amount, on, onToggle, hint }) {
+// The benefit coupon add-on. One component for the pricing cards and the
+// booking panel, so both read and write the same `foodCoupon` state and never
+// drift. `amount` is what it costs, `value` is what the stalls honour - they
+// differ by the bonus percentage set in tiers.json.
+function AddonToggle({ amount, value, on, onToggle, hint }) {
   return (
     <button
       type="button"
@@ -24,7 +26,7 @@ function AddonToggle({ amount, on, onToggle, hint }) {
       </span>
       <span className="addon__text">
         <span className="addon__title">
-          {on ? 'Food coupon added' : 'Add food coupon'}
+          {on ? 'Benefit coupon added' : 'Add benefit coupon'}
           <span className="addon__delta">+{rupees(amount)}</span>
         </span>
         {hint && <span className="addon__hint">{hint}</span>}
@@ -158,7 +160,9 @@ export default function EventPage() {
     try {
       const order = await api.createOrder({
         name: form.name.trim(),
-        email: form.email.trim(),
+        // Optional. An empty box is left out of the body entirely, so the
+        // server stores "no email" rather than an empty string.
+        ...(form.email.trim() ? { email: form.email.trim() } : {}),
         phone: form.phone.trim(),
         ...(pick?.kind === 'offer'
           ? { offer: pick.code }
@@ -204,11 +208,17 @@ export default function EventPage() {
   )
   const quantity = Math.min(Number(form.quantity || 1), maxForThisOrder)
 
-  // The food coupon is an add-on, never part of the ticket price. It is off
-  // until the buyer turns it on, and the amount comes from the server.
+  // The benefit coupon is an add-on, never part of the ticket price. It is
+  // off until the buyer turns it on, and both numbers come from the server:
+  // `addonEach` is what it costs, `addonValueEach` what the stalls honour.
   const addonEach = chosenOffer ? chosenOffer.food_coupon : (chosenTier?.food_coupon ?? 0)
+  const addonValueEach = chosenOffer
+    ? (chosenOffer.coupon_value ?? 0)
+    : (chosenTier?.coupon_value ?? 0)
   const addonOffered = addonEach > 0
   const addon = foodCoupon && addonOffered ? (chosenOffer ? addonEach : quantity * addonEach) : 0
+  const addonValue =
+    foodCoupon && addonOffered ? (chosenOffer ? addonValueEach : quantity * addonValueEach) : 0
 
   const ticketTotal = chosenOffer
     ? chosenOffer.price
@@ -324,9 +334,10 @@ export default function EventPage() {
                   {tier.food_coupon > 0 && !tier.sold_out && (
                     <AddonToggle
                       amount={tier.food_coupon}
+                      value={tier.coupon_value}
                       on={on && foodCoupon}
                       onToggle={() => toggleAddon('tier', tier.code)}
-                      hint={`${rupees(tier.food_coupon)} per ticket, to spend at the food stalls`}
+                      hint={`${rupees(tier.food_coupon)} per ticket buys ${rupees(tier.coupon_value)} at the food stalls`}
                     />
                   )}
                 </div>
@@ -383,9 +394,10 @@ export default function EventPage() {
                       {offer.food_coupon > 0 && offer.available && (
                         <AddonToggle
                           amount={offer.food_coupon}
+                          value={offer.coupon_value}
                           on={on && foodCoupon}
                           onToggle={() => toggleAddon('offer', offer.code)}
-                          hint={`${rupees(offer.food_coupon)} for this bundle, to spend at the food stalls`}
+                          hint={`${rupees(offer.food_coupon)} for this bundle buys ${rupees(offer.coupon_value)} at the stalls`}
                         />
                       )}
                     </div>
@@ -421,16 +433,26 @@ export default function EventPage() {
             </div>
 
             <div className="field">
-              <label htmlFor="email">Email</label>
+              <label htmlFor="email">Email (optional)</label>
               <input
                 id="email"
                 type="email"
                 value={form.email}
                 onChange={(e) => update('email', e.target.value)}
                 autoComplete="email"
-                required
+                placeholder="you@example.com"
               />
-              <div className="field__hint">Your ticket will be sent to this email.</div>
+              <div className="field__hint">
+                {form.email.trim() ? (
+                  'Your ticket will be sent to this email.'
+                ) : (
+                  <>
+                    Leave it empty if you like. Open your ticket any time on{' '}
+                    <Link to="/find">Find my ticket</Link>, with your name and this mobile
+                    number.
+                  </>
+                )}
+              </div>
             </div>
 
             <div className="field">
@@ -473,21 +495,22 @@ export default function EventPage() {
 
             {addonOffered && (
               <div className="field">
-                <label>Food coupon (optional)</label>
+                <label>Benefit coupon (optional)</label>
                 <AddonToggle
                   amount={addonEach}
+                  value={addonValueEach}
                   on={foodCoupon}
                   onToggle={() => setFoodCoupon((on) => !on)}
                   hint={
                     chosenOffer
-                      ? `${rupees(addonEach)} for this bundle, to spend at the food stalls`
-                      : `${rupees(addonEach)} per ticket, to spend at the food stalls`
+                      ? `${rupees(addonEach)} for this bundle buys ${rupees(addonValueEach)} at the stalls`
+                      : `${rupees(addonEach)} per ticket buys ${rupees(addonValueEach)} at the stalls`
                   }
                 />
                 <div className="field__hint">
                   {foodCoupon
-                    ? 'Tap again to remove it. The price goes back to the ticket price.'
-                    : 'Not included by default. Add it only if you want it.'}
+                    ? `You will have ${rupees(addonValue)} to spend at the food stalls. Tap again to remove it.`
+                    : 'Not included by default. Add it and you get 10% more than you pay.'}
                 </div>
               </div>
             )}
@@ -571,7 +594,12 @@ export default function EventPage() {
               </div>
               {addon > 0 && (
                 <div className="row row--between" style={{ marginTop: 4 }}>
-                  <span>Food coupon add-on</span>
+                  <span>
+                    Benefit coupon
+                    {addonValue > addon && (
+                      <span className="muted small"> (worth {rupees(addonValue)})</span>
+                    )}
+                  </span>
                   <span>{rupees(addon)}</span>
                 </div>
               )}

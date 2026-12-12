@@ -1,6 +1,9 @@
 {
   "_comment": "Ticket types and offers for the show. Edit the numbers here, then restart the server. Prices are whole rupees. 'price' is what the buyer pays for the TICKET ALONE (the early-bird price); 'mrp' is the higher list price shown struck through. 'food_coupon' is an OPTIONAL add-on: rupees the buyer may pay extra for food-stall coupons. It is never included in 'price' - the buyer opts in on the booking page. 0 means no add-on is offered. 'max_discount_percent' is the most a coupon code may take off this category - 0 means codes do not work on it at all.",
 
+  "_comment_benefit": "'food_coupon_bonus_percent' is the extra the buyer gets on the food coupon add-on: at 10, Rs 200 paid is worth Rs 220 at the stalls. The rupees PAID stay 'food_coupon' on each type; the bonus is worked out on top and is what the ticket and the stall list show. Set it to 0 to turn the bonus off.",
+  "food_coupon_bonus_percent": 10,
+
   "tiers": [
     {
       "code": "GENERAL",
@@ -20,7 +23,7 @@
       "seats": 600,
       "food_coupon": 200,
       "max_discount_percent": 10,
-      "blurb": "Dedicated viewing block near the stage, and a shorter entry queue. Optional Rs 200 food coupon add-on."
+      "blurb": "Dedicated viewing block near the stage, and a shorter entry queue."
     },
     {
       "code": "GOLD",
@@ -30,7 +33,7 @@
       "seats": 400,
       "food_coupon": 200,
       "max_discount_percent": 10,
-      "blurb": "Exclusive Gold seating zone. Optional Rs 200 food coupon add-on."
+      "blurb": "Exclusive Gold seating zone."
     },
     {
       "code": "PLATINUM",
@@ -40,7 +43,7 @@
       "seats": 200,
       "food_coupon": 300,
       "max_discount_percent": 10,
-      "blurb": "Sofa seating next to the stage, VIP entry and waiter service. Optional Rs 300 food coupon add-on."
+      "blurb": "Sofa seating next to the stage, VIP entry and waiter service."
     }
   ],
 
@@ -53,7 +56,7 @@
       "price": 2399,
       "mrp": 3199,
       "food_coupon": 400,
-      "blurb": "Two Gold Access tickets with seating. Optional Rs 400 food coupon add-on."
+      "blurb": "Two Gold Access tickets with seating."
     },
     {
       "code": "GOLD_5PLUS1",
@@ -63,7 +66,7 @@
       "price": 7295,
       "mrp": 11994,
       "food_coupon": 1200,
-      "blurb": "Buy 5 Gold Access tickets, get the 6th free. Optional Rs 1,200 food coupon add-on."
+      "blurb": "Buy 5 Gold Access tickets, get the 6th free."
     }
   ]
 }

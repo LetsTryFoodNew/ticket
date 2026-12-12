@@ -25,6 +25,9 @@ class TierOut(BaseModel):
     mrp: int = 0        # list price, shown struck through; 0 = none
     saving: int = 0     # mrp - price, per seat
     food_coupon: int = 0  # optional food coupon add-on, rupees per seat (0 = not offered)
+    # What that add-on is worth at the stalls: the rupees paid plus the
+    # bonus from tiers.json. Equal to food_coupon when the bonus is off.
+    coupon_value: int = 0
     seats: int = 0      # how many exist in total
     seats_left: int = 0
     sold_out: bool = False
@@ -46,6 +49,7 @@ class OfferOut(BaseModel):
     normal_price: int = 0  # what those seats would cost one by one
     saving: int = 0
     food_coupon: int
+    coupon_value: int = 0   # what the add-on is worth at the stalls
     available: bool
     blurb: str = ""
 
@@ -133,7 +137,9 @@ class OrderCreate(BaseModel):
     model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
 
     name: str = Field(min_length=2, max_length=60)
-    email: EmailStr
+    # Optional. With one, the ticket is emailed; without one, the buyer opens
+    # it on the My ticket page with the order ID and this phone number.
+    email: EmailStr | None = None
     phone: str
     quantity: int = Field(default=1, ge=1)
     tier: str | None = None     # ticket type code, e.g. "VIP"
@@ -144,6 +150,14 @@ class OrderCreate(BaseModel):
     # Opt in to the food coupon add-on. Off unless the buyer asks for it, and
     # the amount comes from tiers.json - never from the browser.
     food_coupon: bool = False
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def blank_email_is_none(cls, value: object) -> object:
+        """An empty box is "no email", not a bad email."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
     @field_validator("tier", "offer", "coupon")
     @classmethod
@@ -247,13 +261,14 @@ class OrderView(BaseModel):
     order_id: str
     status: str
     name: str
-    email: str
+    email: str | None = None   # optional: not every buyer has one
     quantity: int
     amount: int
     tier_code: str | None = None
     tier_name: str | None = None
     offer_name: str | None = None
-    food_coupon: int = 0
+    food_coupon: int = 0        # rupees paid for the add-on
+    coupon_value: int = 0       # what those rupees buy at the stalls
     coupon_code: str | None = None   # discount code used
     coupon_name: str | None = None
     discount: int = 0                # rupees the code took off
@@ -380,7 +395,8 @@ class StatsOut(BaseModel):
     pending_orders: int
     revenue: int           # rupees from approved orders
     checked_in_seats: int  # seats already scanned at the gate
-    food_coupons: int = 0  # rupees of food coupons on approved orders
+    food_coupons: int = 0  # rupees COLLECTED for coupons on approved orders
+    coupon_value_owed: int = 0  # what the stalls must honour: collected + bonus
     discount_given: int = 0  # rupees given away by coupon codes (approved orders)
     tiers: list[TierStatsOut] = []
 
@@ -391,7 +407,7 @@ class AdminOrderRow(BaseModel):
     order_id: str
     status: str
     name: str
-    email: str
+    email: str | None = None
     phone: str
     quantity: int
     amount: int
@@ -399,6 +415,7 @@ class AdminOrderRow(BaseModel):
     tier_name: str | None = None
     offer_name: str | None = None
     food_coupon: int = 0
+    coupon_value: int = 0
     coupon_code: str | None = None
     discount: int = 0
     full_amount: int = 0
@@ -460,6 +477,7 @@ class ScanOut(BaseModel):
     seats: int | None = None
     tier_name: str | None = None   # gate staff must see VIP vs General
     food_coupon: int = 0
+    coupon_value: int = 0
     used_at: str | None = None
     scanned_by: str | None = None
 

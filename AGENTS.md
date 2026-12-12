@@ -168,7 +168,7 @@ If `TICKET_SECRET` or `JWT_SECRET` is still `change-me`, print a **big warning**
 |---|---|---|
 | id | str, PK | e.g. `ORD-7K2M9Q` |
 | name | str | 2–60 characters |
-| email | str | valid email |
+| email | str, nullable | **optional**: a valid email, or empty. Without one the buyer reads the ticket on the Find my ticket page (name + phone) and no email is sent or logged. |
 | phone | str | Indian mobile: 10 digits, starts with 6–9 |
 | quantity | int | 1 to `MAX_TICKETS_PER_ORDER` |
 | amount | int | `quantity × TICKET_PRICE` in rupees. **Always calculated on the server.** |
@@ -285,7 +285,7 @@ Errors always look like: `{"detail": "Simple English message."}`
 |---|---|---|---|
 | GET | `/api/health` | – | `{"ok": true}` |
 | GET | `/api/event` | – | name, date, venue, price, seats_left, max_per_order, sold_out |
-| POST | `/api/orders` | `{name, email, phone, quantity}` | `{order_id, amount, expires_at, payment: {upi_id, upi_link, upi_qr}}` |
+| POST | `/api/orders` | `{name, phone, quantity, email?}` | `{order_id, amount, expires_at, payment: {upi_id, upi_link, upi_qr}}` |
 | GET | `/api/orders/{order_id}?phone=` | – | Order view (below) |
 | POST | `/api/orders/{order_id}/paid` | `{phone}` | Order view (status now `pending`). `utr` is accepted but optional and the booking page never sends it. |
 | GET | `/api/orders/{order_id}/ticket.png?phone=` | – | Ticket PNG download (only when approved) |
@@ -472,7 +472,7 @@ Do **one phase at a time**. After each phase:
 2. Create order → status `awaiting_payment`, `amount == quantity × price`, ID matches `^ORD-[A-Z2-9]{6}$`, `upi_link` contains `am=1000.00` and `tn=ORD-...`.
 3. Sending `amount: 1` in the create body is ignored (amount still correct).
 4. Quantity 0 or more than max → 422. Quantity more than seats left → 400.
-5. Bad phone or bad email → 422.
+5. Bad phone → 422. A bad email → 422; no email at all, or an empty one → fine, and nothing is emailed for that order.
 6. "I have paid": wrong phone → 404; right phone → `pending`, `utr` still `NULL`, and one
    `order_received` email row that mentions no reference number. Saying it twice → 409.
    Two different orders can both say it.

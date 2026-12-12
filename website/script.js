@@ -60,6 +60,22 @@
     for (var i = 0; i < nodes.length; i++) nodes[i].textContent = text
   }
 
+  // A crossed-out price, with its "Save X" pill. Both disappear together when
+  // there is nothing to save, so the page can never claim a saving of zero.
+  function putSaving(attribute, code, listPrice, price) {
+    var saving = listPrice && listPrice > price ? listPrice - price : 0
+    var struck = document.querySelectorAll('[data-' + attribute + '-mrp="' + code + '"]')
+    for (var i = 0; i < struck.length; i++) {
+      struck[i].textContent = money(listPrice)
+      struck[i].hidden = saving <= 0
+    }
+    var pills = document.querySelectorAll('[data-' + attribute + '-save="' + code + '"]')
+    for (var j = 0; j < pills.length; j++) {
+      pills[j].textContent = 'Save ' + money(saving)
+      pills[j].hidden = saving <= 0
+    }
+  }
+
   // The ticket API sleeps when nobody has used it for a while and can take
   // most of a minute to wake. Give up quietly rather than make a visitor
   // wait: the written-in numbers are already on the screen.
@@ -85,20 +101,18 @@
 
       event.tiers.forEach(function (tier) {
         put('[data-tier-price="' + tier.code + '"]', money(tier.price))
-        // The crossed-out price. Hide it when there is no saving to show.
-        var mrp = document.querySelectorAll('[data-tier-mrp="' + tier.code + '"]')
-        for (var i = 0; i < mrp.length; i++) {
-          if (tier.mrp && tier.mrp > tier.price) {
-            mrp[i].textContent = money(tier.mrp)
-            mrp[i].hidden = false
-          } else {
-            mrp[i].hidden = true
-          }
-        }
+        putSaving('tier', tier.code, tier.mrp, tier.price)
         // How many are left is never shown. Only the fact that a type has run
         // out, because somebody about to click "Book Gold" has to know.
         var state = document.querySelectorAll('[data-tier-state="' + tier.code + '"]')
         for (var j = 0; j < state.length; j++) state[j].hidden = !tier.sold_out
+      })
+
+      // The combos move with the ticket prices, so they are refreshed the
+      // same way. Left out of this loop they would quietly go stale.
+      ;(event.offers || []).forEach(function (offer) {
+        put('[data-offer-price="' + offer.code + '"]', money(offer.price))
+        putSaving('offer', offer.code, offer.mrp || offer.normal_price, offer.price)
       })
 
       if (event.sold_out) {

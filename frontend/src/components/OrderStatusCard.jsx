@@ -64,15 +64,19 @@ export default function OrderStatusCard({ order, phone, event }) {
               <tr>
                 <td>Food coupon</td>
                 <td>
-                  <span className="badge badge--green">{rupees(order.food_coupon)}</span>{' '}
+                  <span className="badge badge--green">
+                    {rupees(order.coupon_value || order.food_coupon)}
+                  </span>{' '}
                   to spend at the food stalls
                 </td>
               </tr>
             )}
-            <tr>
-              <td>Email</td>
-              <td>{order.email}</td>
-            </tr>
+            {order.email && (
+              <tr>
+                <td>Email</td>
+                <td>{order.email}</td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
@@ -92,8 +96,10 @@ export default function OrderStatusCard({ order, phone, event }) {
           <div className="notice notice--warn">
             <strong>We are checking your payment.</strong>
             <p style={{ margin: '6px 0 0' }}>
-              Your ticket will come to {order.email} within a few hours. You can keep this page open —
-              it checks again every 20 seconds.
+              {order.email
+                ? `Your ticket will come to ${order.email} within a few hours.`
+                : 'Your ticket will appear on this page within a few hours.'}{' '}
+              You can keep this page open — it checks again every 20 seconds.
             </p>
           </div>
         </div>

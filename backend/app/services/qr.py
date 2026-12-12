@@ -119,7 +119,7 @@ def ticket_png(
     ticket_id: str,
     seats: int,
     tier_name: str | None = None,
-    food_coupon: int = 0,
+    coupon_value: int = 0,
 ) -> bytes:
     """The ticket as one PNG: QR code on top, details printed below it.
 
@@ -145,8 +145,9 @@ def ticket_png(
         (ticket_id, 26),
         (f"Seats: {seats}", 22),
     ]
-    if food_coupon > 0:
-        lines.append((f"Food coupon: Rs {food_coupon:,}", 22))
+    if coupon_value > 0:
+        # The stall reads this line, so it is the value, not the rupees paid.
+        lines.append((f"Benefit coupon: Rs {coupon_value:,}", 22))
     lines.append(("Show this QR at the gate. It works only once.", 17))
 
     # Wrap first, then size the picture, so a long venue cannot run off the

@@ -152,6 +152,7 @@ def order_view(order: Order) -> OrderView:
         tier_name=tier_of(order).name,
         offer_name=offer.name if offer else None,
         food_coupon=order.food_coupon or 0,
+        coupon_value=get_catalogue().coupon_value(order.food_coupon or 0),
         coupon_code=order.coupon_code,
         coupon_name=order.coupon.name if order.coupon else None,
         discount=order.discount or 0,
@@ -317,7 +318,7 @@ def create_order(db: Session, data: OrderCreate) -> Order:
         order = Order(
             id=new_order_id(),
             name=data.name,
-            email=str(data.email),
+            email=str(data.email) if data.email else None,
             phone=data.phone,
             quantity=quantity,
             amount=amount,
@@ -515,6 +516,7 @@ def admin_row(order: Order) -> AdminOrderRow:
         tier_name=tier_of(order).name,
         offer_name=(offer_of(order).name if offer_of(order) else None),
         food_coupon=order.food_coupon or 0,
+        coupon_value=get_catalogue().coupon_value(order.food_coupon or 0),
         coupon_code=order.coupon_code,
         discount=order.discount or 0,
         full_amount=order.amount + (order.discount or 0),
@@ -651,6 +653,9 @@ def stats(db: Session) -> StatsOut:
         revenue=revenue,
         checked_in_seats=checked_in,
         food_coupons=coupons,
+        # What was collected buys more than it cost, so the stalls are owed
+        # the bigger number. Staff reconciling with the stalls need that one.
+        coupon_value_owed=catalogue.coupon_value(coupons),
         discount_given=discount_given,
         tiers=per_tier,
     )

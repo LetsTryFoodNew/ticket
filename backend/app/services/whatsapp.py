@@ -212,7 +212,7 @@ def send_ticket(db: Session, order: Order, ticket: Ticket) -> bool:
         ticket.id,
         ticket.seats,
         tier_name=get_catalogue().tier(order.tier_code).name,
-        food_coupon=order.food_coupon or 0,
+        coupon_value=get_catalogue().coupon_value(order.food_coupon or 0),
     )
 
     try:

@@ -73,6 +73,20 @@ class Offer:
 class Catalogue:
     tiers: tuple[Tier, ...]
     offers: tuple[Offer, ...]
+    # The extra the buyer gets on the food coupon add-on. At 10, Rs 200 paid
+    # buys Rs 220 of food. The rupees paid are the ones on the Tier; this is
+    # the only place the bonus lives, so one number changes every ticket.
+    food_coupon_bonus_percent: int = 0
+
+    def coupon_value(self, paid: int) -> int:
+        """What a food coupon is worth at the stalls, for rupees paid.
+
+        Rounded down to whole rupees, like every other discount here: the
+        stall cannot give change in paise.
+        """
+        if paid <= 0:
+            return 0
+        return paid + (paid * self.food_coupon_bonus_percent) // 100
 
     def tier(self, code: str | None) -> Tier:
         """The tier with this code. Falls back to the first one.
@@ -148,6 +162,9 @@ def _max_discount(item: dict) -> int:
 
 def _check(catalogue: Catalogue) -> None:
     """Shout about anything that would quietly sell tickets at a wrong price."""
+    if not 0 <= catalogue.food_coupon_bonus_percent <= 100:
+        raise ValueError("food_coupon_bonus_percent must be between 0 and 100.")
+
     codes = {tier.code for tier in catalogue.tiers}
     if len(codes) != len(catalogue.tiers):
         raise ValueError("Two ticket types have the same code in tiers.json.")
@@ -221,11 +238,14 @@ def load(path: Path | None = None) -> Catalogue:
             )
             for item in raw.get("offers", [])
         ),
+        food_coupon_bonus_percent=int(raw.get("food_coupon_bonus_percent", 0)),
     )
     _check(catalogue)
     logger.info(
-        "Loaded %s ticket type(s) and %s offer(s): %s seats in total.",
+        "Loaded %s ticket type(s) and %s offer(s): %s seats in total. "
+        "Food coupon bonus: %s%%.",
         len(catalogue.tiers), len(catalogue.offers), catalogue.total_seats,
+        catalogue.food_coupon_bonus_percent,
     )
     return catalogue
 

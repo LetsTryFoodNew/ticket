@@ -1044,3 +1044,82 @@ def test_the_api_docs_build(client: TestClient) -> None:
     assert "/api/orders/{order_id}/paid" in paths
     # the old route is still served, just hidden from the docs
     assert "/api/orders/{order_id}/utr" not in paths
+
+
+# --------------------------------------------------------------------------
+# the email address is optional
+# --------------------------------------------------------------------------
+
+
+def no_email_buyer(**extra) -> dict:
+    """The booking form with the email box left empty."""
+    return {"name": BUYER["name"], "phone": BUYER["phone"], "quantity": 1, **extra}
+
+
+def test_an_order_can_be_made_with_no_email(client: TestClient, db: Session) -> None:
+    response = client.post("/api/orders", json=no_email_buyer())
+    assert response.status_code == 201, response.text
+    order_id = response.json()["order_id"]
+
+    order = db.execute(select(Order).where(Order.id == order_id)).scalar_one()
+    assert order.email is None
+
+    view = client.get(f"/api/orders/{order_id}", params={"phone": BUYER["phone"]}).json()
+    assert view["email"] is None
+
+
+def test_an_empty_email_box_is_the_same_as_none(client: TestClient, db: Session) -> None:
+    """A browser that posts "" must not store an empty string."""
+    for blank in ("", "   "):
+        response = client.post("/api/orders", json=no_email_buyer(email=blank))
+        assert response.status_code == 201, response.text
+        order = db.execute(
+            select(Order).where(Order.id == response.json()["order_id"])
+        ).scalar_one()
+        assert order.email is None
+
+
+def test_a_wrong_email_is_still_refused(client: TestClient) -> None:
+    """Optional does not mean anything goes."""
+    response = client.post("/api/orders", json=no_email_buyer(email="not-an-address"))
+    assert response.status_code == 422
+
+
+def test_no_email_means_no_email_is_sent(client: TestClient, db: Session) -> None:
+    """Nothing to send, and no row claiming we sent something."""
+    order_id = client.post("/api/orders", json=no_email_buyer()).json()["order_id"]
+    assert client.post(
+        f"/api/orders/{order_id}/paid", json={"phone": BUYER["phone"]}
+    ).status_code == 200
+    assert client.post(
+        f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client)
+    ).status_code == 200
+
+    db.expire_all()
+    assert db.query(Ticket).filter(Ticket.order_id == order_id).count() == 1
+    assert db.query(Email).filter(Email.order_id == order_id).count() == 0
+
+
+def test_a_buyer_with_no_email_still_gets_the_ticket(client: TestClient) -> None:
+    """The My ticket page is the whole delivery route for them."""
+    order_id = client.post("/api/orders", json=no_email_buyer()).json()["order_id"]
+    client.post(f"/api/orders/{order_id}/paid", json={"phone": BUYER["phone"]})
+    client.post(f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client))
+
+    view = client.get(f"/api/orders/{order_id}", params={"phone": BUYER["phone"]}).json()
+    assert view["status"] == "approved"
+    assert view["ticket"]["qr_png"].startswith("data:image/png;base64,")
+
+    png = client.get(f"/api/orders/{order_id}/ticket.png", params={"phone": BUYER["phone"]})
+    assert png.status_code == 200 and png.headers["content-type"] == "image/png"
+
+
+def test_an_order_with_an_email_still_gets_one(client: TestClient, db: Session) -> None:
+    """The ordinary path must not have been broken by making it optional."""
+    order_id = pending_order(client, quantity=1)
+    client.post(f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client))
+    db.expire_all()
+    kinds = {
+        row.kind for row in db.query(Email).filter(Email.order_id == order_id).all()
+    }
+    assert kinds == {"order_received", "ticket"}
