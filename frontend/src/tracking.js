@@ -2,6 +2,7 @@
 // No GTM script is loaded and no ad identifiers are stored until consent.
 
 const GTM_ID = 'GTM-N9LQJN3C'
+const CLARITY_ID = 'ztvv6w6dlo'
 const CONSENT_COOKIE = 'arambh_consent'
 const ATTR_COOKIE = 'arambh_attribution'
 const PARAMS = [
@@ -105,6 +106,21 @@ function loadGtm() {
   document.head.appendChild(script)
 }
 
+function loadClarity() {
+  if (window.__arambhClarityLoaded || !CLARITY_ID) return
+  window.__arambhClarityLoaded = true
+  window.clarity =
+    window.clarity ||
+    function clarity() {
+      ;(window.clarity.q = window.clarity.q || []).push(arguments)
+    }
+  window.clarity('consent', true)
+  const script = document.createElement('script')
+  script.async = true
+  script.src = `https://www.clarity.ms/tag/${CLARITY_ID}`
+  document.head.appendChild(script)
+}
+
 function consentUpdate(granted) {
   const gtag = ensureGtag()
   const state = granted ? 'granted' : 'denied'
@@ -122,9 +138,13 @@ export function setConsent(granted) {
   if (granted) {
     consentUpdate(true)
     loadGtm()
+    loadClarity()
     captureAttribution()
   } else {
     consentUpdate(false)
+    if (window.__arambhClarityLoaded && typeof window.clarity === 'function') {
+      window.clarity('consent', false)
+    }
     clearAttribution()
   }
 }
@@ -134,6 +154,7 @@ export function initTracking() {
   if (getConsent() === 'granted') {
     consentUpdate(true)
     loadGtm()
+    loadClarity()
     captureAttribution()
   }
 }
