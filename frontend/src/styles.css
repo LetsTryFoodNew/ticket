@@ -564,3 +564,48 @@ table.orders tr:last-child td { border-bottom: 0; }
   color: var(--gold-ink, #8a5a12);
   text-decoration: underline;
 }
+
+
+/* Collapsible price breakdown on the booking form. */
+.breakdown-toggle {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.breakdown-toggle__right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.breakdown-chevron {
+  display: inline-block;
+  font-size: 18px;
+  line-height: 1;
+  transition: transform 0.2s ease;
+}
+.breakdown-chevron--open {
+  transform: rotate(180deg);
+}
+.breakdown {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 0.25s ease, opacity 0.2s ease;
+}
+.breakdown--open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.breakdown__inner {
+  overflow: hidden;
+}
+.breakdown__rows {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}

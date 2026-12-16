@@ -61,6 +61,8 @@ export default function EventPage() {
   // Ad-measurement consent is always off by default. Nothing is captured or
   // sent unless the buyer ticks this box.
   const [consent, setConsentState] = useState(false)
+  // The detailed price breakdown starts collapsed; tapping To pay opens it.
+  const [breakdownOpen, setBreakdownOpen] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -581,43 +583,66 @@ export default function EventPage() {
             </div>
 
             <div className="notice" style={{ marginBottom: 14 }}>
-              <div className="row row--between">
-                <span>
-                  {chosenOffer
-                    ? `${chosenOffer.name} (${chosenOffer.seats} seats)`
-                    : `${quantity} × ${chosenTier?.name ?? 'Ticket'} at ${rupees(chosenTier?.price ?? event.price)}`}
-                  {listPrice > ticketTotal && (
-                    <span className="muted small">
-                      {' '}
-                      (MRP <s>{rupees(listPrice)}</s>)
-                    </span>
-                  )}
-                </span>
-                <strong>{rupees(ticketTotal)}</strong>
-              </div>
-              {addon > 0 && (
-                <div className="row row--between" style={{ marginTop: 4 }}>
-                  <span>
-                    Benefit coupon
-                    {addonValue > addon && (
-                      <span className="muted small"> (worth {rupees(addonValue)})</span>
-                    )}
-                  </span>
-                  <span>{rupees(addon)}</span>
-                </div>
-              )}
-              {discount > 0 && (
-                <div className="row row--between" style={{ marginTop: 4, color: 'var(--green)' }}>
-                  <span>Coupon {couponCode}</span>
-                  <span>− {rupees(discount)}</span>
-                </div>
-              )}
-              <div
-                className="row row--between"
-                style={{ marginTop: 6, paddingTop: 6, borderTop: '1px solid var(--line)' }}
+              <button
+                type="button"
+                className="row row--between breakdown-toggle"
+                aria-expanded={breakdownOpen}
+                aria-controls="price-breakdown"
+                onClick={() => setBreakdownOpen((open) => !open)}
               >
                 <span>To pay</span>
-                <strong className="big">{rupees(payable)}</strong>
+                <span className="breakdown-toggle__right">
+                  <strong className="big">{rupees(payable)}</strong>
+                  <span
+                    className={`breakdown-chevron${breakdownOpen ? ' breakdown-chevron--open' : ''}`}
+                    aria-hidden="true"
+                  >
+                    ▾
+                  </span>
+                </span>
+              </button>
+              <div
+                id="price-breakdown"
+                className={`breakdown${breakdownOpen ? ' breakdown--open' : ''}`}
+              >
+                <div className="breakdown__inner">
+                  <div className="breakdown__rows">
+                    <div className="row row--between">
+                      <span>
+                        {chosenOffer
+                          ? `${chosenOffer.name} (${chosenOffer.seats} seats)`
+                          : `${quantity} × ${chosenTier?.name ?? 'Ticket'} at ${rupees(chosenTier?.price ?? event.price)}`}
+                        {listPrice > ticketTotal && (
+                          <span className="muted small">
+                            {' '}
+                            (MRP <s>{rupees(listPrice)}</s>)
+                          </span>
+                        )}
+                      </span>
+                      <strong>{rupees(ticketTotal)}</strong>
+                    </div>
+                    {addon > 0 && (
+                      <div className="row row--between" style={{ marginTop: 4 }}>
+                        <span>
+                          Benefit coupon
+                          {addonValue > addon && (
+                            <span className="muted small"> (worth {rupees(addonValue)})</span>
+                          )}
+                        </span>
+                        <span>{rupees(addon)}</span>
+                      </div>
+                    )}
+                    {discount > 0 && (
+                      <div
+                        className="row row--between"
+                        style={{ marginTop: 4, color: 'var(--green)' }}
+                      >
+                        <span>Coupon {couponCode}</span>
+                        <span>− {rupees(discount)}</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
               </div>
             </div>
 
