@@ -10,6 +10,7 @@ from app.db import get_db
 from app.models import Email, Order, ScanLog, Ticket
 from app.schemas import (
     AdminOrderRow,
+    AlertsOut,
     ApproveIn,
     CancelIn,
     CouponActiveIn,
@@ -26,6 +27,7 @@ from app.schemas import (
 )
 from app.config import settings
 from app.security import StaffUser, require_admin
+from app.services import conversions as conversions_service
 from app.services import coupons as coupons_service
 from app.services import mailer
 from app.services import orders as orders_service
@@ -71,25 +73,39 @@ def list_orders(
 @router.post("/orders/{order_id}/approve", response_model=AdminOrderRow)
 def approve(
     order_id: str,
+    data: ApproveIn,
     background: BackgroundTasks,
-    data: ApproveIn | None = Body(default=None),
     db: Session = Depends(get_db),
     staff: StaffUser = Depends(require_admin),
 ) -> AdminOrderRow:
     """Money seen in the bank app -> make the ticket and email it.
 
-    The operator may also note the reference number their bank app shows.
+    The operator must enter the 12-digit reference number from the bank app.
     The buyer is never asked for it.
     """
-    if data is not None and data.utr:
-        order = orders_service.get_order(db, order_id)
-        orders_service.record_reference(db, order, data.utr)
-    order, _ticket = tickets_service.approve_order(db, order_id, by=staff.username)
+    order, _ticket = tickets_service.approve_order(
+        db, order_id, by=staff.username, utr=data.utr
+    )
     # The email goes out after the answer, so the operator is not kept waiting.
     background.add_task(mailer.send_ticket_email, order.id)
     if settings.whatsapp_enabled:
         background.add_task(whatsapp_service.send_ticket_whatsapp, order.id)
+    # Purchase uploads happen only from this server, and only with consent.
+    background.add_task(conversions_service.dispatch_order, order.id)
     return orders_service.admin_row(order)
+
+
+@router.get("/alerts", response_model=AlertsOut)
+def alerts(db: Session = Depends(get_db)) -> AlertsOut:
+    """Failed ad conversions and orders left pending for over 24 hours."""
+    return AlertsOut(**conversions_service.alerts(db))
+
+
+@router.post("/conversions/retry", response_model=MessageOut)
+def retry_conversions(background: BackgroundTasks) -> MessageOut:
+    """Retry queued/failed conversion uploads that still have attempts left."""
+    background.add_task(conversions_service.dispatch_pending)
+    return MessageOut(detail="Conversion retry started.")
 
 
 @router.post("/orders/{order_id}/reject", response_model=AdminOrderRow)

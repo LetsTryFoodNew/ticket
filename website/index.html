@@ -32,12 +32,22 @@
 
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 
-    <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-N9LQJN3C"></script>
+    <!-- Consent Mode v2: no GTM is loaded until the visitor accepts. -->
     <script>
       window.dataLayer = window.dataLayer || [];
-      function gtag(){dataLayer.push(arguments);}
-      gtag('js', new Date());
+      window.gtag = window.gtag || function gtag(){ dataLayer.push(arguments); };
+      gtag('consent', 'default', {
+        ad_storage: 'denied',
+        ad_user_data: 'denied',
+        ad_personalization: 'denied',
+        analytics_storage: 'denied',
+        functionality_storage: 'granted',
+        security_storage: 'granted'
+      });
+      gtag('set', 'ads_data_redaction', true);
+      gtag('set', 'url_passthrough', true);
     </script>
+    <script src="/tracking.js" defer></script>
 
     <!-- Set the theme before the page paints, so there is no white flash. -->
     <script>
@@ -85,6 +95,7 @@
         <a href="#schedule">Evening</a>
         <a href="#venue">Venue</a>
         <a href="#contact">Contact</a>
+        <a href="#privacy">Privacy</a>
       </nav>
       <div class="topbar__right">
         <button id="theme-toggle" class="icon-btn" type="button" aria-pressed="false">
@@ -586,6 +597,26 @@
       </div>
     </section>
 
+    <!-- ================= PRIVACY ================= -->
+    <section class="section" id="privacy">
+      <div class="wrap">
+        <p class="eyebrow">Your data</p>
+        <h2>Privacy and ad measurement.</h2>
+        <div class="note-card">
+          <p>
+            We use your booking details (name, phone number, email address and payment amount) to
+            issue your ticket and check your payment. If you accept cookies, we also measure
+            bookings for our advertising on Meta and Google using click identifiers and hashed
+            contact details. We never send your raw email address or phone number to ad
+            platforms. You can reject cookies and still book normally.
+          </p>
+          <p style="margin-top: 10px">
+            Questions? Contact Arambh Group at the address or phone numbers on this page.
+          </p>
+        </div>
+      </div>
+    </section>
+
     <!-- ================= CONTACT ================= -->
     <section class="section section--alt" id="contact">
       <div class="wrap">
@@ -676,6 +707,7 @@
           <a href="#know">Before you go</a>
           <a href="#contact">Contact</a>
           <a href="#terms">Terms &amp; conditions</a>
+          <a href="#privacy">Privacy</a>
           <a href="https://ticket.arambh-group.com">Book tickets</a>
           <a href="https://ticket.arambh-group.com/find">Find my ticket</a>
         </nav>

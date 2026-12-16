@@ -277,11 +277,18 @@ def quote_coupon(db: Session, data: CouponCheckIn) -> CouponCheckOut:
     )
 
 
-def create_order(db: Session, data: OrderCreate) -> Order:
+def create_order(
+    db: Session,
+    data: OrderCreate,
+    *,
+    client_ip: str | None = None,
+    user_agent: str | None = None,
+) -> Order:
     """Make a new order in `awaiting_payment` and hold the seats.
 
     The amount is worked out here from tiers.json. Anything the browser sent
-    about money is ignored.
+    about money is ignored. Ad identifiers are stored only when the buyer
+    explicitly consented; otherwise they are dropped.
     """
     priced = price_order(db, data)
     tier, offer = priced.tier, priced.offer
@@ -312,13 +319,18 @@ def create_order(db: Session, data: OrderCreate) -> Order:
         )
 
     created = now_utc()
+    consented = bool(data.consent)
+    fbc = data.fbc if consented else None
+    if consented and data.fbclid and not fbc:
+        # Meta click ID cookie format: fb.<subdomain>.<capture ms>.<fbclid>.
+        fbc = f"fb.1.{int(created.timestamp() * 1000)}.{data.fbclid}"
 
     # Retry in the very unlikely case two random IDs clash.
     for _ in range(5):
         order = Order(
             id=new_order_id(),
             name=data.name,
-            email=str(data.email) if data.email else None,
+            email=str(data.email),
             phone=data.phone,
             quantity=quantity,
             amount=amount,
@@ -331,6 +343,21 @@ def create_order(db: Session, data: OrderCreate) -> Order:
             utr_attempts=0,
             created_at=created,
             expires_at=created + timedelta(minutes=settings.payment_window_minutes),
+            consent=consented,
+            gclid=data.gclid if consented else None,
+            gbraid=data.gbraid if consented else None,
+            wbraid=data.wbraid if consented else None,
+            fbclid=data.fbclid if consented else None,
+            utm_source=data.utm_source if consented else None,
+            utm_medium=data.utm_medium if consented else None,
+            utm_campaign=data.utm_campaign if consented else None,
+            utm_term=data.utm_term if consented else None,
+            utm_content=data.utm_content if consented else None,
+            fbp=data.fbp if consented else None,
+            fbc=fbc,
+            client_ip=(client_ip or None) if consented else None,
+            user_agent=((user_agent or "")[:500] or None) if consented else None,
+            page_url=data.page_url if consented else None,
         )
         db.add(order)
         try:

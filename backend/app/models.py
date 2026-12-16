@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -75,6 +75,24 @@ class Order(Base):
         DateTime(timezone=True), nullable=True
     )
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    # Attribution captured in the browser with buyer consent. Nothing here is
+    # filled unless the buyer ticked the consent box at checkout.
+    consent: Mapped[bool] = mapped_column(Boolean, default=False)
+    gclid: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    gbraid: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    wbraid: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    fbclid: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    utm_source: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    utm_medium: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    utm_campaign: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    utm_term: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    utm_content: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    fbp: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    fbc: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    client_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    page_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
 
     ticket: Mapped[Ticket | None] = relationship(back_populates="order", uselist=False)
 
@@ -153,3 +171,29 @@ class ScanLog(Base):
     result: Mapped[str] = mapped_column(String(20))  # VALID / ALREADY_USED / FAKE / CANCELLED
     scanned_by: Mapped[str] = mapped_column(String(40))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+
+class ConversionEvent(Base):
+    """One ad-conversion upload per order per platform.
+
+    Created only when an order with buyer consent is approved. A background
+    task sends it; failures are retried and every answer is kept here so the
+    operations page can show what happened.
+    """
+
+    __tablename__ = "conversion_events"
+    __table_args__ = (UniqueConstraint("order_id", "platform", name="uq_conversion_order_platform"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    order_id: Mapped[str] = mapped_column(ForeignKey("orders.id"), index=True)
+    platform: Mapped[str] = mapped_column(String(20))   # meta / google
+    event_name: Mapped[str] = mapped_column(String(40), default="Purchase")
+    status: Mapped[str] = mapped_column(String(20), default="queued", index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    payload: Mapped[str | None] = mapped_column(Text, nullable=True)
+    response: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

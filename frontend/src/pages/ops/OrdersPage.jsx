@@ -29,13 +29,16 @@ export default function OrdersPage() {
   const [search, setSearch] = useState('')
   const [rows, setRows] = useState(null)
   const [stats, setStats] = useState(null)
+  const [alerts, setAlerts] = useState(null)
+  const [retrying, setRetrying] = useState(false)
   const [event, setEvent] = useState(null)
   const [config, setConfig] = useState(null)   // is automatic WhatsApp switched on?
   const [error, setError] = useState(null)
   const [note, setNote] = useState(null)
 
   const [approving, setApproving] = useState(null)   // the order row
-  const [approveRef, setApproveRef] = useState('')   // optional bank reference
+  const [approveRef, setApproveRef] = useState('')   // required 12-digit bank reference
+  const [approveError, setApproveError] = useState('')
   const [rejecting, setRejecting] = useState(null)
   const [cancelling, setCancelling] = useState(null)
   const [rejectReason, setRejectReason] = useState(REJECT_REASONS[0])
@@ -52,12 +55,14 @@ export default function OrdersPage() {
   const load = useCallback(async ({ quiet = false } = {}) => {
     try {
       const { tab: currentTab, search: currentSearch } = latest.current
-      const [orders, numbers] = await Promise.all([
+      const [orders, numbers, warning] = await Promise.all([
         api.orders({ status: currentTab, q: currentSearch }),
         api.stats(),
+        api.alerts(),
       ])
       setRows(orders)
       setStats(numbers)
+      setAlerts(warning)
       if (!quiet) setError(null)
     } catch (err) {
       if (!quiet) setError(err)
@@ -88,19 +93,18 @@ export default function OrdersPage() {
   }, [load])
 
   async function doApprove() {
+    if (!/^\d{12}$/.test(approveRef)) {
+      setApproveError('Enter the 12-digit reference number shown in your bank app.')
+      return
+    }
     setBusy(true)
     setError(null)
     setNote(null)
+    setApproveError('')
     try {
-      const row = await api.approve(
-        approving.order_id,
-        approveRef.length === 12 ? approveRef : undefined,
-      )
+      const row = await api.approve(approving.order_id, approveRef)
       setNote(
-        `Order ${row.order_id} approved. Ticket ${row.ticket_id} ` +
-          (row.email
-            ? `emailed to ${row.email}`
-            : 'is waiting on Find my ticket (this buyer gave no email)') +
+        `Order ${row.order_id} approved. Ticket ${row.ticket_id} emailed to ${row.email}` +
           (autoWhatsapp ? ` and sent on WhatsApp to ${row.phone}.` : '.'),
       )
       setApproving(null)
@@ -110,9 +114,25 @@ export default function OrdersPage() {
       setError(err)
       setApproving(null)
       setApproveRef('')
+      setApproveError('')
       await load({ quiet: true })
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function retryConversions() {
+    setRetrying(true)
+    setError(null)
+    setNote(null)
+    try {
+      const answer = await api.retryConversions()
+      setNote(answer.detail)
+      await load({ quiet: true })
+    } catch (err) {
+      setError(err)
+    } finally {
+      setRetrying(false)
     }
   }
 
@@ -256,6 +276,37 @@ export default function OrdersPage() {
       )}
 
       <ErrorBox error={error} />
+
+      {alerts && (alerts.failed_conversions.length > 0 || alerts.pending_over_24h.length > 0) && (
+        <div className="notice" style={{ marginBottom: 14, borderColor: 'var(--red)' }}>
+          {alerts.failed_conversions.length > 0 && (
+            <div>
+              <strong>{alerts.failed_conversions.length} ad conversion(s) failed.</strong>{' '}
+              Check the credentials and alerts logs.
+              {alerts.retryable_conversions > 0 && (
+                <>
+                  {' '}
+                  <button
+                    type="button"
+                    className="btn--ghost btn--small"
+                    onClick={retryConversions}
+                    disabled={retrying}
+                  >
+                    {retrying && <Spinner dark />} Retry conversions
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+          {alerts.pending_over_24h.length > 0 && (
+            <div style={{ marginTop: alerts.failed_conversions.length ? 8 : 0 }}>
+              <strong>{alerts.pending_over_24h.length} payment(s) waiting over 24 hours.</strong>{' '}
+              Check the bank app and approve or reject them.
+            </div>
+          )}
+        </div>
+      )}
+
       {note && (
         <div className="notice notice--green" style={{ marginBottom: 14 }}>
           {note}{' '}
@@ -400,25 +451,31 @@ export default function OrdersPage() {
                     )}
                   </td>
                   <td>
-                    {row.status === 'pending' && (
+                    {['pending', 'expired'].includes(row.status) && (
                       <div className="row row--wrap">
                         <button
                           type="button"
                           className="btn--green btn--small"
-                          onClick={() => setApproving(row)}
+                          onClick={() => {
+                            setApproveRef('')
+                            setApproveError('')
+                            setApproving(row)
+                          }}
                         >
                           Approve
                         </button>
-                        <button
-                          type="button"
-                          className="btn--red btn--small"
-                          onClick={() => {
-                            setRejectReason(REJECT_REASONS[0])
-                            setRejecting(row)
-                          }}
-                        >
-                          Reject
-                        </button>
+                        {row.status === 'pending' && (
+                          <button
+                            type="button"
+                            className="btn--red btn--small"
+                            onClick={() => {
+                              setRejectReason(REJECT_REASONS[0])
+                              setRejecting(row)
+                            }}
+                          >
+                            Reject
+                          </button>
+                        )}
                       </div>
                     )}
                     {row.status === 'approved' && (
@@ -467,7 +524,7 @@ export default function OrdersPage() {
                         )}
                       </div>
                     )}
-                    {!['pending', 'approved'].includes(row.status) && (
+                    {!['pending', 'expired', 'approved'].includes(row.status) && (
                       <span className="muted small">Nothing to do</span>
                     )}
                   </td>
@@ -488,6 +545,7 @@ export default function OrdersPage() {
         onCancel={() => {
           setApproving(null)
           setApproveRef('')
+          setApproveError('')
         }}
         onConfirm={doApprove}
       >
@@ -511,7 +569,7 @@ export default function OrdersPage() {
               the payment note.
             </p>
             <div className="field">
-              <label htmlFor="approve-ref">Reference number from your bank app (optional)</label>
+              <label htmlFor="approve-ref">Reference number from your bank app (required)</label>
               <input
                 id="approve-ref"
                 inputMode="numeric"
@@ -519,16 +577,23 @@ export default function OrdersPage() {
                 value={approveRef}
                 placeholder="412345678901"
                 maxLength={12}
-                onChange={(e) => setApproveRef(e.target.value.replace(/\D/g, '').slice(0, 12))}
+                required
+                onChange={(e) => {
+                  setApproveRef(e.target.value.replace(/\D/g, '').slice(0, 12))
+                  setApproveError('')
+                }}
               />
               <div className="field__hint">
-                Only for your own records. Leave it empty if you do not need it.
+                Enter all 12 digits. The same reference cannot approve two orders.
               </div>
+              {approveError && (
+                <div className="field__hint" role="alert" style={{ color: 'var(--red)' }}>
+                  {approveError}
+                </div>
+              )}
             </div>
             <p className="muted small">
-              {approving.email
-                ? `The ticket will be made and emailed to ${approving.email}.`
-                : 'This buyer gave no email. The ticket will be made, and they open it on the Find my ticket page with their name and mobile number.'}
+              The ticket will be made and emailed to {approving.email}.
             </p>
           </>
         )}

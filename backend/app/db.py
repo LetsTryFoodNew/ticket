@@ -94,6 +94,21 @@ LATER_COLUMNS: list[tuple[str, str, str]] = [
     ("orders", "food_coupon", "INTEGER DEFAULT 0"),
     ("orders", "coupon_code", "VARCHAR(24)"),
     ("orders", "discount", "INTEGER DEFAULT 0"),
+    ("orders", "consent", "BOOLEAN DEFAULT FALSE"),
+    ("orders", "gclid", "VARCHAR(255)"),
+    ("orders", "gbraid", "VARCHAR(255)"),
+    ("orders", "wbraid", "VARCHAR(255)"),
+    ("orders", "fbclid", "VARCHAR(255)"),
+    ("orders", "utm_source", "VARCHAR(150)"),
+    ("orders", "utm_medium", "VARCHAR(150)"),
+    ("orders", "utm_campaign", "VARCHAR(150)"),
+    ("orders", "utm_term", "VARCHAR(150)"),
+    ("orders", "utm_content", "VARCHAR(150)"),
+    ("orders", "fbp", "VARCHAR(255)"),
+    ("orders", "fbc", "VARCHAR(255)"),
+    ("orders", "client_ip", "VARCHAR(64)"),
+    ("orders", "user_agent", "VARCHAR(500)"),
+    ("orders", "page_url", "VARCHAR(1000)"),
 ]
 
 LATER_INDEXES: list[tuple[str, str, str, bool]] = [

@@ -466,7 +466,7 @@ def test_approve_makes_exactly_one_ticket(client: TestClient, db: Session) -> No
     order_id = pending_order(client, quantity=2)
     headers = admin_headers(client)
 
-    first = client.post(f"/api/admin/orders/{order_id}/approve", headers=headers)
+    first = client.post(f"/api/admin/orders/{order_id}/approve", headers=headers, json={"utr": next_utr()})
     assert first.status_code == 200, first.text
     row = first.json()
     assert row["status"] == "approved"
@@ -475,7 +475,7 @@ def test_approve_makes_exactly_one_ticket(client: TestClient, db: Session) -> No
     assert row["qr_text"].startswith(row["ticket_id"] + ".")
     assert row["decided_by"] == "admin" and row["decided_at"]
 
-    again = client.post(f"/api/admin/orders/{order_id}/approve", headers=headers)
+    again = client.post(f"/api/admin/orders/{order_id}/approve", headers=headers, json={"utr": next_utr()})
     assert again.status_code == 409
 
     db.expire_all()
@@ -489,7 +489,7 @@ def test_approve_only_works_on_pending_orders(client: TestClient) -> None:
     headers = admin_headers(client)
 
     waiting_id = make_order(client, quantity=1)["order_id"]
-    assert client.post(f"/api/admin/orders/{waiting_id}/approve", headers=headers).status_code == 409
+    assert client.post(f"/api/admin/orders/{waiting_id}/approve", headers=headers, json={"utr": next_utr()}).status_code == 409
 
     rejected_id = pending_order(client, quantity=1, email="r@example.com")
     client.post(
@@ -497,9 +497,9 @@ def test_approve_only_works_on_pending_orders(client: TestClient) -> None:
         headers=headers,
         json={"reason": "UTR not found in bank"},
     )
-    assert client.post(f"/api/admin/orders/{rejected_id}/approve", headers=headers).status_code == 409
+    assert client.post(f"/api/admin/orders/{rejected_id}/approve", headers=headers, json={"utr": next_utr()}).status_code == 409
 
-    assert client.post("/api/admin/orders/ORD-ZZZZZZ/approve", headers=headers).status_code == 404
+    assert client.post("/api/admin/orders/ORD-ZZZZZZ/approve", headers=headers, json={"utr": next_utr()}).status_code == 404
 
 
 def test_the_operator_can_note_the_bank_reference(client: TestClient, db: Session) -> None:
@@ -517,12 +517,15 @@ def test_the_operator_can_note_the_bank_reference(client: TestClient, db: Sessio
     assert db.get(Order, order_id).utr == "412345678901"
 
 
-def test_approving_without_a_reference_still_works(client: TestClient, db: Session) -> None:
+def test_approving_without_a_reference_is_refused(client: TestClient, db: Session) -> None:
     headers = admin_headers(client)
     order_id = pending_order(client, quantity=1)
-    assert client.post(f"/api/admin/orders/{order_id}/approve", headers=headers).status_code == 200
+    response = client.post(f"/api/admin/orders/{order_id}/approve", headers=headers)
+    assert response.status_code == 422
     db.expire_all()
-    assert db.get(Order, order_id).utr is None
+    order = db.get(Order, order_id)
+    assert order is not None and order.status == ORDER_PENDING and order.utr is None
+    assert db.query(Ticket).filter(Ticket.order_id == order_id).count() == 0
 
 
 def test_the_same_reference_cannot_be_noted_on_two_orders(
@@ -588,7 +591,7 @@ def test_reject(client: TestClient, db: Session, test_settings) -> None:
 # Section 14, test 16 (buyer side of an approved order)
 def test_buyer_sees_the_ticket_qr_after_approval(client: TestClient) -> None:
     order_id = pending_order(client, quantity=2)
-    client.post(f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client))
+    client.post(f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client), json={"utr": next_utr()})
 
     view = client.get(f"/api/orders/{order_id}", params={"phone": BUYER["phone"]})
     assert view.status_code == 200
@@ -615,7 +618,7 @@ def test_orders_list_filter_search_and_order(client: TestClient) -> None:
     pending = client.get("/api/admin/orders", params={"status": "pending"}, headers=headers).json()
     assert [row["order_id"] for row in pending] == [first, second]  # oldest first
 
-    client.post(f"/api/admin/orders/{first}/approve", headers=headers)
+    client.post(f"/api/admin/orders/{first}/approve", headers=headers, json={"utr": next_utr()})
     approved = client.get(
         "/api/admin/orders", params={"status": "approved"}, headers=headers
     ).json()
@@ -635,7 +638,7 @@ def test_orders_list_filter_search_and_order(client: TestClient) -> None:
 def test_stats(client: TestClient, test_settings) -> None:
     headers = admin_headers(client)
     approved_id = pending_order(client, quantity=2, email="a@example.com")
-    client.post(f"/api/admin/orders/{approved_id}/approve", headers=headers)
+    client.post(f"/api/admin/orders/{approved_id}/approve", headers=headers, json={"utr": next_utr()})
     pending_order(client, quantity=3, email="b@example.com")        # pending
     make_order(client, quantity=1, email="c@example.com")           # awaiting payment
 
@@ -658,9 +661,13 @@ def test_eight_simultaneous_approve_clicks_make_one_ticket(client: TestClient, d
     lock = threading.Lock()
     start = threading.Barrier(8)
 
+    utr = next_utr()
+
     def click() -> None:
         start.wait()
-        code = client.post(f"/api/admin/orders/{order_id}/approve", headers=headers).status_code
+        code = client.post(
+            f"/api/admin/orders/{order_id}/approve", headers=headers, json={"utr": utr}
+        ).status_code
         with lock:
             results.append(code)
 
@@ -708,7 +715,7 @@ def test_utr_creates_one_order_received_email(client: TestClient, db: Session) -
 # Section 14, test 10 (email part)
 def test_approve_sends_the_ticket_email(client: TestClient, db: Session) -> None:
     order_id = pending_order(client, quantity=2)
-    client.post(f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client))
+    client.post(f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client), json={"utr": next_utr()})
 
     ticket_emails = emails(db, "ticket")
     assert len(ticket_emails) == 1
@@ -744,7 +751,7 @@ def test_resend_ticket(client: TestClient, db: Session) -> None:
     not_yet = client.post(f"/api/admin/orders/{order_id}/resend-ticket", headers=headers)
     assert not_yet.status_code == 409
 
-    client.post(f"/api/admin/orders/{order_id}/approve", headers=headers)
+    client.post(f"/api/admin/orders/{order_id}/approve", headers=headers, json={"utr": next_utr()})
     assert len(emails(db, "ticket")) == 1
 
     again = client.post(f"/api/admin/orders/{order_id}/resend-ticket", headers=headers)
@@ -759,7 +766,7 @@ def test_resend_ticket(client: TestClient, db: Session) -> None:
 def test_emails_api(client: TestClient) -> None:
     headers = admin_headers(client)
     order_id = pending_order(client, quantity=1)
-    client.post(f"/api/admin/orders/{order_id}/approve", headers=headers)
+    client.post(f"/api/admin/orders/{order_id}/approve", headers=headers, json={"utr": next_utr()})
 
     assert client.get("/api/admin/emails").status_code == 401
     assert client.get("/api/admin/emails", headers=gate_headers(client)).status_code == 403
@@ -780,7 +787,7 @@ def test_ticket_png_download(client: TestClient) -> None:
     too_early = client.get(f"/api/orders/{order_id}/ticket.png", params={"phone": BUYER["phone"]})
     assert too_early.status_code == 409
 
-    client.post(f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client))
+    client.post(f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client), json={"utr": next_utr()})
 
     response = client.get(f"/api/orders/{order_id}/ticket.png", params={"phone": BUYER["phone"]})
     assert response.status_code == 200
@@ -797,7 +804,7 @@ def test_real_email_message_has_text_html_and_an_attached_qr(client: TestClient,
     from app.services.mailer import QR_CID, _as_message, build_ticket
 
     order_id = pending_order(client, quantity=2)
-    client.post(f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client))
+    client.post(f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client), json={"utr": next_utr()})
     db.expire_all()
     order = db.get(Order, order_id)
     ticket = db.query(Ticket).filter(Ticket.order_id == order_id).one()
@@ -846,7 +853,7 @@ def approved_ticket(client: TestClient, quantity: int = 2, **overrides) -> dict:
     """Make an order, pay it, approve it, and return the admin row."""
     order_id = pending_order(client, quantity=quantity, **overrides)
     response = client.post(
-        f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client)
+        f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client), json={"utr": next_utr()}
     )
     assert response.status_code == 200, response.text
     return response.json()
@@ -1047,77 +1054,35 @@ def test_the_api_docs_build(client: TestClient) -> None:
 
 
 # --------------------------------------------------------------------------
-# the email address is optional
+# email is required
 # --------------------------------------------------------------------------
 
 
 def no_email_buyer(**extra) -> dict:
-    """The booking form with the email box left empty."""
+    """A booking body without an email address."""
     return {"name": BUYER["name"], "phone": BUYER["phone"], "quantity": 1, **extra}
 
 
-def test_an_order_can_be_made_with_no_email(client: TestClient, db: Session) -> None:
+def test_an_order_requires_an_email(client: TestClient) -> None:
     response = client.post("/api/orders", json=no_email_buyer())
-    assert response.status_code == 201, response.text
-    order_id = response.json()["order_id"]
-
-    order = db.execute(select(Order).where(Order.id == order_id)).scalar_one()
-    assert order.email is None
-
-    view = client.get(f"/api/orders/{order_id}", params={"phone": BUYER["phone"]}).json()
-    assert view["email"] is None
-
-
-def test_an_empty_email_box_is_the_same_as_none(client: TestClient, db: Session) -> None:
-    """A browser that posts "" must not store an empty string."""
+    assert response.status_code == 422
     for blank in ("", "   "):
         response = client.post("/api/orders", json=no_email_buyer(email=blank))
-        assert response.status_code == 201, response.text
-        order = db.execute(
-            select(Order).where(Order.id == response.json()["order_id"])
-        ).scalar_one()
-        assert order.email is None
+        assert response.status_code == 422
 
 
-def test_a_wrong_email_is_still_refused(client: TestClient) -> None:
-    """Optional does not mean anything goes."""
+def test_a_wrong_email_is_refused(client: TestClient) -> None:
     response = client.post("/api/orders", json=no_email_buyer(email="not-an-address"))
     assert response.status_code == 422
 
 
-def test_no_email_means_no_email_is_sent(client: TestClient, db: Session) -> None:
-    """Nothing to send, and no row claiming we sent something."""
-    order_id = client.post("/api/orders", json=no_email_buyer()).json()["order_id"]
-    assert client.post(
-        f"/api/orders/{order_id}/paid", json={"phone": BUYER["phone"]}
-    ).status_code == 200
-    assert client.post(
-        f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client)
-    ).status_code == 200
-
-    db.expire_all()
-    assert db.query(Ticket).filter(Ticket.order_id == order_id).count() == 1
-    assert db.query(Email).filter(Email.order_id == order_id).count() == 0
-
-
-def test_a_buyer_with_no_email_still_gets_the_ticket(client: TestClient) -> None:
-    """The My ticket page is the whole delivery route for them."""
-    order_id = client.post("/api/orders", json=no_email_buyer()).json()["order_id"]
-    client.post(f"/api/orders/{order_id}/paid", json={"phone": BUYER["phone"]})
-    client.post(f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client))
-
-    view = client.get(f"/api/orders/{order_id}", params={"phone": BUYER["phone"]}).json()
-    assert view["status"] == "approved"
-    assert view["ticket"]["qr_png"].startswith("data:image/png;base64,")
-
-    png = client.get(f"/api/orders/{order_id}/ticket.png", params={"phone": BUYER["phone"]})
-    assert png.status_code == 200 and png.headers["content-type"] == "image/png"
-
-
-def test_an_order_with_an_email_still_gets_one(client: TestClient, db: Session) -> None:
-    """The ordinary path must not have been broken by making it optional."""
+def test_an_order_with_an_email_gets_its_emails(client: TestClient, db: Session) -> None:
     order_id = pending_order(client, quantity=1)
-    client.post(f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client))
+    client.post(
+        f"/api/admin/orders/{order_id}/approve",
+        headers=admin_headers(client),
+        json={"utr": next_utr()},
+    )
     db.expire_all()
     kinds = {
         row.kind for row in db.query(Email).filter(Email.order_id == order_id).all()

@@ -6,8 +6,10 @@ import ErrorBox from '../../components/ErrorBox.jsx'
 import Layout from '../../components/Layout.jsx'
 import Spinner, { Loading } from '../../components/Spinner.jsx'
 import { longDate, posterTime, rupees } from '../../format.js'
+import { attributionForOrder, pushLead, setConsent } from '../../tracking.js'
 
 const EMPTY_FORM = { name: '', email: '', phone: '', quantity: 1 }
+const PRIVACY_URL = 'https://arambh-group.com/#privacy'
 
 // The benefit coupon add-on. One component for the pricing cards and the
 // booking panel, so both read and write the same `foodCoupon` state and never
@@ -56,6 +58,9 @@ export default function EventPage() {
   // The food coupon is an add-on, not part of the ticket price. Off until the
   // buyer turns it on, and reset whenever they pick a different ticket.
   const [foodCoupon, setFoodCoupon] = useState(false)
+  // Ad-measurement consent is always off by default. Nothing is captured or
+  // sent unless the buyer ticks this box.
+  const [consent, setConsentState] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -153,6 +158,11 @@ export default function EventPage() {
     }
   }
 
+  function toggleConsent(checked) {
+    setConsentState(checked)
+    setConsent(checked)
+  }
+
   async function submit(submitEvent) {
     submitEvent.preventDefault()
     setError(null)
@@ -160,9 +170,7 @@ export default function EventPage() {
     try {
       const order = await api.createOrder({
         name: form.name.trim(),
-        // Optional. An empty box is left out of the body entirely, so the
-        // server stores "no email" rather than an empty string.
-        ...(form.email.trim() ? { email: form.email.trim() } : {}),
+        email: form.email.trim(),
         phone: form.phone.trim(),
         ...(pick?.kind === 'offer'
           ? { offer: pick.code }
@@ -171,7 +179,11 @@ export default function EventPage() {
         ...(couponCode ? { coupon: couponCode } : {}),
         // The add-on is a yes/no. The server knows what it costs.
         food_coupon: foodCoupon,
+        // Ad identifiers travel only with explicit buyer consent.
+        consent,
+        ...(consent ? attributionForOrder(true) : {}),
       })
+      if (consent) pushLead(order)
       saveLastOrder({ orderId: order.order_id, phone: form.phone.trim() })
       navigate(`/pay/${order.order_id}`)
     } catch (err) {
@@ -433,7 +445,7 @@ export default function EventPage() {
             </div>
 
             <div className="field">
-              <label htmlFor="email">Email (optional)</label>
+              <label htmlFor="email">Email</label>
               <input
                 id="email"
                 type="email"
@@ -441,18 +453,9 @@ export default function EventPage() {
                 onChange={(e) => update('email', e.target.value)}
                 autoComplete="email"
                 placeholder="you@example.com"
+                required
               />
-              <div className="field__hint">
-                {form.email.trim() ? (
-                  'Your ticket will be sent to this email.'
-                ) : (
-                  <>
-                    Leave it empty if you like. Open your ticket any time on{' '}
-                    <Link to="/find">Find my ticket</Link>, with your name and this mobile
-                    number.
-                  </>
-                )}
-              </div>
+              <div className="field__hint">Your ticket will be sent to this email.</div>
             </div>
 
             <div className="field">
@@ -616,6 +619,22 @@ export default function EventPage() {
                 <span>To pay</span>
                 <strong className="big">{rupees(payable)}</strong>
               </div>
+            </div>
+
+            <div className="field">
+              <label className="consent-check">
+                <input
+                  type="checkbox"
+                  checked={consent}
+                  onChange={(e) => toggleConsent(e.target.checked)}
+                />
+                <span>
+                  I agree to cookies and ad measurement for this booking.{' '}
+                  <a href={PRIVACY_URL} target="_blank" rel="noopener noreferrer">
+                    Privacy policy
+                  </a>
+                </span>
+              </label>
             </div>
 
             <button type="submit" className="btn--block" disabled={busy}>

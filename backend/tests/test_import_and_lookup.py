@@ -15,7 +15,7 @@ from app.import_buyers import main as import_main
 from app.import_buyers import read_file, tidy_phone, write_rows
 from app.models import ORDER_APPROVED, Order, Ticket
 from app.services import lookup
-from tests.test_flow import admin_headers, pending_order
+from tests.test_flow import admin_headers, next_utr, pending_order
 
 GOOD_CSV = """Name,Mobile,Email,Qty
 Riya Sharma,9876543210,riya@example.com,2
@@ -241,7 +241,7 @@ def test_an_approved_order_from_the_website_is_found_too(
     client: TestClient, db: Session
 ) -> None:
     order_id = pending_order(client, quantity=2)
-    client.post(f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client))
+    client.post(f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client), json={"utr": next_utr()})
     buyer = db.execute(select(Order).where(Order.id == order_id)).scalar_one()
 
     response = client.post(

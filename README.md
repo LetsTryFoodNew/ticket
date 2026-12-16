@@ -726,6 +726,100 @@ Open `website/index.html` and edit it. It is one file and the sections are comme
 
 ---
 
+## 6j. Ad conversion tracking (Meta + Google)
+
+The buying flow has no payment gateway, so the Purchase is sent from the server
+when an operator approves the payment in the bank app.
+
+What happens on each booking:
+
+1. On `arambh-group.com`, accepting the cookie banner stores `arambh_consent`
+   and `arambh_attribution` cookies on `.arambh-group.com`. On the booking site
+   the consent checkbox starts **unchecked**; nothing is captured until it is
+   ticked. Consent Mode v2 defaults everything to `denied` and GTM is loaded
+   only after consent.
+2. The browser sends `gclid`, `gbraid`, `wbraid`, `fbclid`, UTM values, `_fbp`,
+   `_fbc` (built as `fb.1.<ms>.<fbclid>` when missing), page URL, IP and user
+   agent with the order only when consent is true. The server stores them
+   unchanged on the order; without consent they are dropped.
+3. On **Approve**, the operator must enter the 12-digit UTR from the bank app.
+   The same UTR is refused on a second order. The ticket is created and, only
+   for consented orders, one queued event per platform is added
+   (`conversion_events`, UNIQUE per order and platform).
+4. A background task attempts the uploads immediately; a retry worker retries
+   queued/failed events up to `CONVERSION_MAX_ATTEMPTS`. Every attempt, payload
+   and response is logged. Failed uploads and pending orders older than
+   `PENDING_ALERT_HOURS` appear as a banner on `/ops/orders`.
+
+Until `CONVERSION_SENDING_ENABLED=true` and credentials are present in
+`backend/.env`, events stay `queued` and no network call is made.
+
+### Google Ads setup
+
+1. Turn on **auto-tagging** in Google Ads (Admin > Account settings >
+   Auto-tagging) so clicks carry `gclid`.
+2. Create a conversion action with type **Website (Import from clicks)** /
+   `UPLOAD_CLICKS` (offline conversion upload). Copy its ID and your 10-digit
+   customer ID.
+3. In Google Cloud enable the **Data Manager API**, create OAuth credentials,
+   and get a refresh token with the `https://www.googleapis.com/auth/datamanager`
+   scope. The Google account must have access to the Ads account (Standard or
+   manager/MCC; set `GOOGLE_ADS_LOGIN_CUSTOMER_ID` for MCC).
+4. Fill the `GOOGLE_ADS_*` and `GOOGLE_OAUTH_*` values in `backend/.env`.
+   Keep `GOOGLE_DATAMANAGER_VALIDATE_ONLY=true` first; the API validates the
+   payload without ingesting it. Set it to `false` only when you are ready.
+   Google accepts offline conversions up to 90 days after the click, and a new
+   conversion action may take a few hours before it accepts uploads.
+
+### Meta setup
+
+1. In Meta Events Manager choose your **dataset/pixel**. For testing, use a
+   separate test dataset and copy its Test Event Code into
+   `META_TEST_EVENT_CODE` (leave it empty in production).
+2. Flat conversions are sent to the Conversions API endpoint
+   `https://graph.facebook.com/v26.0/<PIXEL_ID>/events` with hashed email and
+   phone, `_fbp`/`_fbc`, IP, user agent, amount in INR, `event_id=order_id`,
+   and the verification time. `Purchase` is sent once per order.
+3. Generate a Conversions API access token in Events Manager > dataset
+   Settings > Generate access token and set `META_PIXEL_ID` and
+   `META_CAPI_TOKEN`.
+
+### GTM container (`GTM-N9LQJN3C`)
+
+Both `arambh-group.com` and `ticket.arambh-group.com` load GTM only after
+consent. In the GTM container add:
+
+- Consent Mode v2 is already sent by the pages; make sure the container's
+  consent checks use `ad_storage`, `ad_user_data`, `ad_personalization` and
+  `analytics_storage`.
+- **Google tag** for your Google Ads ID, and the **Conversion Linker** tag on
+  all pages (needed to keep `gclid`/`gbraid`/`wbraid`).
+- **Meta Pixel** base tag on all pages, with advanced matching allowed by
+  consent; add a **Meta Lead** tag on Custom Event `lead` using `event_id`
+  from the dataLayer so browser Lead and server Purchase share the order ID
+  space. Server-to-server Purchase is sent by the backend, not GTM, so do not
+  add a browser Purchase tag.
+
+Browser `lead` dataLayer push (only after consent and successful order create):
+
+```json
+{ "event": "lead", "event_id": "ORD-XXXXXX", "value": 1000, "currency": "INR" }
+```
+
+### Testing checklist
+
+- Run tests: `cd backend && .venv/bin/pytest -q`. `test_conversions.py` fakes
+  both HTTP endpoints, checks test click IDs reach the database unchanged, and
+  compares the stored payload with the sent payload.
+- Manual: add `?gclid=TEST_GCLID&fbclid=TEST_FBCLID&utm_campaign=TEST` when
+  opening the site, accept cookies/consent, book with a test email, approve
+  with a 12-digit test UTR, then check `/ops/orders` alerts and
+  `GET /api/admin/alerts`. Use `CONVERSION_SENDING_ENABLED=false` until the
+  credentials are real.
+- Google `validateOnly=true` returns validation warnings without recording a
+  real conversion; Meta test events appear under Test Events for the test
+  dataset.
+
 ## 7. Email
 
 | `EMAIL_MODE` | What happens |

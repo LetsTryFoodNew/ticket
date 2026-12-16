@@ -42,7 +42,7 @@ def approve(client: TestClient, order_id: str) -> None:
     utr = next_utr()
     phone = BUYER["phone"]
     assert client.post(f"/api/orders/{order_id}/utr", json={"phone": phone, "utr": utr}).status_code == 200
-    assert client.post(f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client)).status_code == 200
+    assert client.post(f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client), json={"utr": next_utr()}).status_code == 200
 
 
 # --------------------------------------------------------------------------

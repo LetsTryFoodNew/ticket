@@ -100,15 +100,16 @@ export const api = {
     const query = params.toString()
     return request(`/api/admin/orders${query ? `?${query}` : ''}`)
   },
-  // `utr` is optional: the reference number the operator can see in their own
-  // bank app. Left out, the order is approved with no reference.
+  // The 12-digit reference number from the operator's bank app is required.
   approve: (orderId, utr) =>
     request(`/api/admin/orders/${orderId}/approve`, {
       method: 'POST',
-      body: utr ? { utr } : {},
+      body: { utr },
     }),
   reject: (orderId, reason) =>
     request(`/api/admin/orders/${orderId}/reject`, { method: 'POST', body: { reason } }),
+  alerts: () => request('/api/admin/alerts'),
+  retryConversions: () => request('/api/admin/conversions/retry', { method: 'POST' }),
   resendTicket: (orderId) =>
     request(`/api/admin/orders/${orderId}/resend-ticket`, { method: 'POST' }),
   sendWhatsapp: (orderId) =>

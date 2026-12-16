@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import asyncio
+import contextlib
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
@@ -15,6 +17,7 @@ from app.config import settings
 from app.db import create_all
 from app.tiers import get_catalogue
 from app.routers import admin, auth, gate, public
+from app.services import conversions
 
 logging.basicConfig(
     level=logging.INFO,
@@ -59,7 +62,24 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
             "  OFFER %-14s %s x %s for Rs.%s (MRP Rs.%s)",
             offer.name, offer.seats, offer.tier, offer.price, offer.mrp or "-",
         )
-    yield
+    worker: asyncio.Task | None = None
+    if settings.conversion_sending_enabled and not settings.testing:
+        async def retry_loop() -> None:
+            while True:
+                await asyncio.sleep(max(30, settings.conversion_retry_seconds))
+                try:
+                    await asyncio.to_thread(conversions.dispatch_pending)
+                except Exception:  # noqa: BLE001 - keep the worker alive
+                    logger.exception("Conversion retry worker failed")
+
+        worker = asyncio.create_task(retry_loop())
+    try:
+        yield
+    finally:
+        if worker is not None:
+            worker.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await worker
 
 
 app = FastAPI(

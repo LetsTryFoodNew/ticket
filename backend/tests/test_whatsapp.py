@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.models import Email, Order, Ticket
 from app.services import whatsapp
-from tests.test_flow import admin_headers, pending_order
+from tests.test_flow import admin_headers, next_utr, pending_order
 
 MEDIA_ID = "1122334455"
 MESSAGE_ID = "wamid.TEST"
@@ -115,7 +115,7 @@ def test_phone_becomes_a_whatsapp_number(given: str) -> None:
 def test_switched_off_by_default(client: TestClient, db: Session) -> None:
     assert settings.whatsapp_enabled is False
     order_id = pending_order(client, quantity=1)
-    client.post(f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client))
+    client.post(f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client), json={"utr": next_utr()})
     rows = db.execute(
         select(Email).where(Email.kind == whatsapp.KIND_WHATSAPP_TICKET)
     ).scalars().all()
@@ -125,7 +125,7 @@ def test_switched_off_by_default(client: TestClient, db: Session) -> None:
 def test_endpoint_says_so_when_switched_off(client: TestClient) -> None:
     order_id = pending_order(client, quantity=1)
     headers = admin_headers(client)
-    client.post(f"/api/admin/orders/{order_id}/approve", headers=headers)
+    client.post(f"/api/admin/orders/{order_id}/approve", headers=headers, json={"utr": next_utr()})
 
     response = client.post(f"/api/admin/orders/{order_id}/send-whatsapp", headers=headers)
     assert response.status_code == 503
@@ -153,7 +153,7 @@ def test_approve_sends_the_ticket_on_whatsapp(
     calls = fake_meta(monkeypatch)
     order_id = pending_order(client, quantity=2)
     response = client.post(
-        f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client)
+        f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client), json={"utr": next_utr()}
     )
     assert response.status_code == 200, response.text
 
@@ -193,7 +193,7 @@ def test_template_payload_has_the_image_header_and_six_values(
     calls = fake_meta(monkeypatch)
 
     order_id = pending_order(client, quantity=3)
-    client.post(f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client))
+    client.post(f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client), json={"utr": next_utr()})
 
     template = calls[1]["body"]["template"]
     assert template["name"] == "ticket_ready"
@@ -217,7 +217,7 @@ def test_a_failure_is_recorded_and_does_not_break_approval(
     order_id = pending_order(client, quantity=1)
 
     response = client.post(
-        f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client)
+        f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client), json={"utr": next_utr()}
     )
     # the buyer still has a ticket: WhatsApp is an extra, never a gate
     assert response.status_code == 200
@@ -234,7 +234,7 @@ def test_a_failure_is_recorded_and_does_not_break_approval(
 def test_upload_failure_is_recorded(client: TestClient, db: Session, whatsapp_on, monkeypatch) -> None:
     calls = fake_meta(monkeypatch, fail_on="media")
     order_id = pending_order(client, quantity=1)
-    client.post(f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client))
+    client.post(f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client), json={"utr": next_utr()})
 
     assert [call["step"] for call in calls] == ["media"]  # no message was attempted
     row = db.execute(
@@ -248,7 +248,7 @@ def test_resend_endpoint_sends_again(client: TestClient, db: Session, whatsapp_o
     calls = fake_meta(monkeypatch)
     order_id = pending_order(client, quantity=1)
     headers = admin_headers(client)
-    client.post(f"/api/admin/orders/{order_id}/approve", headers=headers)
+    client.post(f"/api/admin/orders/{order_id}/approve", headers=headers, json={"utr": next_utr()})
     assert len(calls) == 2
 
     response = client.post(f"/api/admin/orders/{order_id}/send-whatsapp", headers=headers)
@@ -283,7 +283,7 @@ def test_background_task_on_an_unknown_order_does_nothing(whatsapp_on, monkeypat
 def test_send_ticket_returns_false_when_switched_off(client: TestClient, db: Session, monkeypatch) -> None:
     calls = fake_meta(monkeypatch)
     order_id = pending_order(client, quantity=1)
-    client.post(f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client))
+    client.post(f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client), json={"utr": next_utr()})
 
     order = db.execute(select(Order).where(Order.id == order_id)).scalar_one()
     ticket = db.execute(select(Ticket).where(Ticket.order_id == order_id)).scalar_one()
@@ -302,7 +302,7 @@ def test_a_held_message_is_not_called_sent(
     """Meta answers 200 for a message it quietly drops. The operator must know."""
     fake_meta(monkeypatch, message_status="held_for_quality_assessment")
     order_id = pending_order(client, quantity=1)
-    client.post(f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client))
+    client.post(f"/api/admin/orders/{order_id}/approve", headers=admin_headers(client), json={"utr": next_utr()})
 
     row = db.execute(
         select(Email).where(Email.kind == whatsapp.KIND_WHATSAPP_TICKET)

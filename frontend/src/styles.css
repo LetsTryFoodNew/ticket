@@ -543,3 +543,24 @@ table.orders tr:last-child td { border-bottom: 0; }
   letter-spacing: 1px;
   margin: 2px 0 6px;
 }
+
+/* Checkbox + label for ad-measurement consent on the booking form. */
+.consent-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 14px;
+  line-height: 1.45;
+  cursor: pointer;
+}
+.consent-check input {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  flex: 0 0 auto;
+  accent-color: var(--gold-ink, #8a5a12);
+}
+.consent-check a {
+  color: var(--gold-ink, #8a5a12);
+  text-decoration: underline;
+}

@@ -108,9 +108,19 @@ def event(db: Session = Depends(get_db)) -> EventOut:
 
 
 @router.post("/orders", response_model=OrderCreatedOut, status_code=status.HTTP_201_CREATED)
-def create_order(data: OrderCreate, db: Session = Depends(get_db)) -> OrderCreatedOut:
+def create_order(
+    data: OrderCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> OrderCreatedOut:
     """Start an order and hold the seats. The server decides the amount."""
-    order = orders_service.create_order(db, data)
+    caller = request.client.host if request.client else None
+    order = orders_service.create_order(
+        db,
+        data,
+        client_ip=caller,
+        user_agent=request.headers.get("user-agent"),
+    )
     return OrderCreatedOut(
         order_id=order.id,
         amount=order.amount,

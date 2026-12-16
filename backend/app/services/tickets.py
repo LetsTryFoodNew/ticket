@@ -8,6 +8,7 @@ function, so the ticket rules stay in one place.
 from __future__ import annotations
 
 import logging
+import re
 
 from fastapi import HTTPException, status
 from sqlalchemy import select, update
@@ -30,7 +31,8 @@ from app.models import (
 )
 from app.schemas import ScanOut
 from app.security import parse_ticket_qr
-from app.services.orders import expire_stale_orders
+from app.services.conversions import enqueue_conversions
+from app.services.orders import UTR_TAKEN_MESSAGE, expire_stale_orders, seats_left
 from app.tiers import get_catalogue
 from app.timeutils import iso_local, now_utc, pretty_time
 
@@ -42,7 +44,6 @@ _WRONG_STATUS_FOR_DECISION = {
     ORDER_AWAITING_PAYMENT: "This order has no UTR yet. The buyer has not said they paid.",
     ORDER_APPROVED: "This order is already approved.",
     ORDER_REJECTED: "This order is already rejected.",
-    ORDER_EXPIRED: "This order expired before payment.",
 }
 
 
@@ -59,23 +60,71 @@ def _decision_conflict(db: Session, order_id: str) -> HTTPException:
     )
 
 
-def approve_order(db: Session, order_id: str, by: str) -> tuple[Order, Ticket]:
+def approve_order(
+    db: Session, order_id: str, by: str, utr: str
+) -> tuple[Order, Ticket]:
     """Operator saw the money in the bank app: make the ticket.
 
-    The status change is ONE conditional UPDATE (`... WHERE status='pending'`),
-    and the ticket row is inserted in the same transaction. So two operators
-    clicking Approve at the same moment can never make two tickets: the second
-    UPDATE matches no row and gets a 409.
+    The status change is ONE conditional UPDATE, and the ticket row is
+    inserted in the same transaction. So two operators clicking Approve at the
+    same moment can never make two tickets: the second UPDATE matches no row
+    and gets a 409. A pending order, or an expired order that still has enough
+    seats in its ticket type, can be approved. The 12-digit bank reference is
+    required and stays UNIQUE across all orders.
     """
     expire_stale_orders(db)
     order_id = (order_id or "").strip().upper()
-    decided = now_utc()
+    utr = re.sub(r"\s", "", utr or "")
+    if not re.fullmatch(r"\d{12}", utr):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="The UPI reference number must be exactly 12 digits.",
+        )
 
-    result = db.execute(
-        update(Order)
-        .where(Order.id == order_id, Order.status == ORDER_PENDING)
-        .values(status=ORDER_APPROVED, decided_by=by, decided_at=decided)
-    )
+    order = db.execute(select(Order).where(Order.id == order_id)).scalar_one_or_none()
+    if order is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=ORDER_NOT_FOUND)
+    if order.status not in (ORDER_PENDING, ORDER_EXPIRED):
+        raise _decision_conflict(db, order_id)
+
+    used = db.execute(
+        select(Order.id).where(Order.utr == utr, Order.id != order_id)
+    ).scalar_one_or_none()
+    if used is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=UTR_TAKEN_MESSAGE)
+
+    # Expired orders freed their seats. Approving one is allowed only when its
+    # ticket type still has enough free seats, so a late payment cannot
+    # oversell the show.
+    if order.status == ORDER_EXPIRED:
+        available = seats_left(db, order.tier_code)
+        if available < order.quantity:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"Only {available} seat(s) left in this ticket type. "
+                    "This expired order cannot be approved."
+                ),
+            )
+
+    decided = now_utc()
+    try:
+        result = db.execute(
+            update(Order)
+            .where(
+                Order.id == order_id,
+                Order.status.in_((ORDER_PENDING, ORDER_EXPIRED)),
+            )
+            .values(
+                status=ORDER_APPROVED,
+                utr=utr,
+                decided_by=by,
+                decided_at=decided,
+            )
+        )
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=UTR_TAKEN_MESSAGE) from None
     if (result.rowcount or 0) == 0:
         db.rollback()
         raise _decision_conflict(db, order_id)
@@ -116,7 +165,13 @@ def approve_order(db: Session, order_id: str, by: str) -> tuple[Order, Ticket]:
             detail="Could not make the ticket. Please try again.",
         )
 
-    db.commit()
+    enqueue_conversions(db, order)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=UTR_TAKEN_MESSAGE) from None
+
     db.refresh(order)
     db.refresh(ticket)
     logger.info(

@@ -51,6 +51,22 @@ TEST_ENV = {
     # The tests bring their own ticket types. Without this they would read
     # the real tiers.json and break whenever the show's prices change.
     "TIERS_FILE": str(Path(__file__).resolve().parent / "tiers_single.json"),
+    # Conversion sending must stay OFF during ordinary tests whatever the
+    # developer has in backend/.env.
+    "CONVERSION_SENDING_ENABLED": "false",
+    "META_PIXEL_ID": "",
+    "META_CAPI_TOKEN": "",
+    "META_API_VERSION": "v26.0",
+    "META_GRAPH_BASE": "https://graph.facebook.com",
+    "META_TEST_EVENT_CODE": "",
+    "GOOGLE_ADS_CUSTOMER_ID": "",
+    "GOOGLE_ADS_CONVERSION_ACTION_ID": "",
+    "GOOGLE_ADS_LOGIN_CUSTOMER_ID": "",
+    "GOOGLE_OAUTH_CLIENT_ID": "",
+    "GOOGLE_OAUTH_CLIENT_SECRET": "",
+    "GOOGLE_OAUTH_REFRESH_TOKEN": "",
+    "GOOGLE_DATAMANAGER_ACCESS_TOKEN": "",
+    "GOOGLE_DATAMANAGER_VALIDATE_ONLY": "true",
 }
 os.environ.update(TEST_ENV)
 

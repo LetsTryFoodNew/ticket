@@ -137,9 +137,9 @@ class OrderCreate(BaseModel):
     model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
 
     name: str = Field(min_length=2, max_length=60)
-    # Optional. With one, the ticket is emailed; without one, the buyer opens
-    # it on the My ticket page with the order ID and this phone number.
-    email: EmailStr | None = None
+    # Required for receipts and the ticket email. The conversion uploads use
+    # its SHA-256 hash (never the raw address) for matching.
+    email: EmailStr
     phone: str
     quantity: int = Field(default=1, ge=1)
     tier: str | None = None     # ticket type code, e.g. "VIP"
@@ -151,13 +151,21 @@ class OrderCreate(BaseModel):
     # the amount comes from tiers.json - never from the browser.
     food_coupon: bool = False
 
-    @field_validator("email", mode="before")
-    @classmethod
-    def blank_email_is_none(cls, value: object) -> object:
-        """An empty box is "no email", not a bad email."""
-        if isinstance(value, str) and not value.strip():
-            return None
-        return value
+    # Buyer consent for ad measurement. Off unless explicitly sent as true;
+    # without it the server stores no ad identifiers and sends nothing.
+    consent: bool = False
+    gclid: str | None = Field(default=None, max_length=255)
+    gbraid: str | None = Field(default=None, max_length=255)
+    wbraid: str | None = Field(default=None, max_length=255)
+    fbclid: str | None = Field(default=None, max_length=255)
+    utm_source: str | None = Field(default=None, max_length=150)
+    utm_medium: str | None = Field(default=None, max_length=150)
+    utm_campaign: str | None = Field(default=None, max_length=150)
+    utm_term: str | None = Field(default=None, max_length=150)
+    utm_content: str | None = Field(default=None, max_length=150)
+    fbp: str | None = Field(default=None, max_length=255)
+    fbc: str | None = Field(default=None, max_length=255)
+    page_url: str | None = Field(default=None, max_length=1000)
 
     @field_validator("tier", "offer", "coupon")
     @classmethod
@@ -227,22 +235,21 @@ UtrIn = PaidIn
 
 
 class ApproveIn(BaseModel):
-    """Body of POST /api/admin/orders/{id}/approve - every field optional.
+    """Body of POST /api/admin/orders/{id}/approve.
 
-    The operator can note the reference number they can see in their own bank
-    app. It is only a record; the approve does not depend on it.
+    The operator must enter the 12-digit reference number shown in their own
+    bank app. It is stored UNIQUE, so one bank payment cannot approve two
+    orders.
     """
 
     model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
 
-    utr: str | None = None
+    utr: str
 
     @field_validator("utr")
     @classmethod
-    def check_utr(cls, value: str | None) -> str | None:
-        if value is None or value == "":
-            return None
-        cleaned = re.sub(r"\s", "", value)
+    def check_utr(cls, value: str) -> str:
+        cleaned = re.sub(r"\s", "", value or "")
         if not UTR_RE.match(cleaned):
             raise ValueError("The UPI reference number must be exactly 12 digits.")
         return cleaned
@@ -432,6 +439,42 @@ class AdminOrderRow(BaseModel):
     ticket_status: str | None = None
     qr_text: str | None = None       # so the scanner can be tested without a camera
     checked_in_at: str | None = None
+
+
+class ConversionEventRow(BaseModel):
+    """One conversion upload attempt, shown on the operations alerts."""
+
+    id: int
+    order_id: str
+    platform: str
+    event_name: str
+    status: str
+    attempts: int
+    error: str | None = None
+    response: str | None = None
+    created_at: str
+    updated_at: str
+    last_attempt_at: str | None = None
+    sent_at: str | None = None
+
+
+class PendingAlertOut(BaseModel):
+    """A pending order the operator has not checked for over 24 hours."""
+
+    order_id: str
+    name: str
+    email: str | None = None
+    phone: str
+    amount: int
+    utr_submitted_at: str | None = None
+    created_at: str
+    waited_hours: int
+
+
+class AlertsOut(BaseModel):
+    failed_conversions: list[ConversionEventRow] = []
+    pending_over_24h: list[PendingAlertOut] = []
+    retryable_conversions: int = 0
 
 
 class MessageOut(BaseModel):

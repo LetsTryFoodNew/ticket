@@ -452,3 +452,15 @@ html[data-theme='dark'] .pill { color: var(--gold-2); }
 /* ---------- terms ---------- */
 .faq--wide { margin-top: 30px; max-width: 70ch; }
 .faq--wide p + p { margin-top: 10px; }
+
+/* ---------- consent banner ---------- */
+.consent-banner {
+  position: fixed; left: 14px; right: 14px; bottom: 14px; z-index: 90;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 12px; max-width: 720px; margin: 0 auto; padding: 14px 16px;
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--radius); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+}
+.consent-banner p { margin: 0; font-size: 14px; color: var(--muted); flex: 1 1 320px; }
+.consent-banner a { color: var(--gold-1); }
+.consent-banner__actions { display: flex; gap: 8px; }
