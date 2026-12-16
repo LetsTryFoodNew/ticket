@@ -8,8 +8,8 @@
     {
       "code": "GENERAL",
       "name": "General Access",
-      "price": 699,
-      "mrp": 999,
+      "price": 499,
+      "mrp": 0,
       "seats": 1000,
       "food_coupon": 0,
       "max_discount_percent": 5,
@@ -18,8 +18,8 @@
     {
       "code": "SILVER",
       "name": "Silver Access",
-      "price": 999,
-      "mrp": 1599,
+      "price": 699,
+      "mrp": 0,
       "seats": 600,
       "food_coupon": 200,
       "max_discount_percent": 10,
@@ -28,45 +28,14 @@
     {
       "code": "GOLD",
       "name": "Gold Access",
-      "price": 1499,
-      "mrp": 1999,
+      "price": 999,
+      "mrp": 0,
       "seats": 400,
       "food_coupon": 200,
       "max_discount_percent": 10,
       "blurb": "Exclusive Gold seating zone."
-    },
-    {
-      "code": "PLATINUM",
-      "name": "Platinum Access",
-      "price": 1699,
-      "mrp": 2499,
-      "seats": 200,
-      "food_coupon": 300,
-      "max_discount_percent": 10,
-      "blurb": "Sofa seating next to the stage, VIP entry and waiter service."
     }
   ],
 
-  "offers": [
-    {
-      "code": "COUPLE_GOLD",
-      "name": "Couple Gold Experience",
-      "tier": "GOLD",
-      "seats": 2,
-      "price": 2399,
-      "mrp": 3199,
-      "food_coupon": 400,
-      "blurb": "Two Gold Access tickets with seating."
-    },
-    {
-      "code": "GOLD_5PLUS1",
-      "name": "Gold Group Combo",
-      "tier": "GOLD",
-      "seats": 6,
-      "price": 7295,
-      "mrp": 11994,
-      "food_coupon": 1200,
-      "blurb": "Buy 5 Gold Access tickets, get the 6th free."
-    }
-  ]
+  "offers": []
 }
