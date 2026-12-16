@@ -1,8 +1,8 @@
-"""Server-side Purchase uploads to Meta Conversions API and Google Data Manager.
+"""Server-side Purchase uploads to Meta Conversions API.
 
 Events are queued only when an approved order has buyer consent. Sending is
-disabled unless CONVERSION_SENDING_ENABLED=true and the platform credentials
-are in the environment. Every attempt and answer is stored in conversion_events.
+disabled unless CONVERSION_SENDING_ENABLED=true and the Meta credentials are
+in the environment. Every attempt and answer is stored in conversion_events.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.db import SessionLocal
 from app.models import ConversionEvent, Order, ORDER_APPROVED
+from app.tiers import get_catalogue
 from app.timeutils import iso_local, now_utc
 
 logger = logging.getLogger(__name__)
@@ -29,10 +30,6 @@ logger = logging.getLogger(__name__)
 
 class ConversionSendError(RuntimeError):
     """A failed HTTP call with a safe, short message for the log."""
-
-
-class ConversionAuthError(RuntimeError):
-    """Google OAuth token could not be fetched."""
 
 
 def sha256_hex(value: str) -> str:
@@ -62,10 +59,6 @@ def _unix_seconds(dt: datetime | None) -> int:
     return int(_utc(dt).timestamp())
 
 
-def _iso_z(dt: datetime | None) -> str:
-    return _utc(dt).isoformat().replace("+00:00", "Z")
-
-
 def fbc_for(order: Order) -> str | None:
     if order.fbc:
         return order.fbc
@@ -92,6 +85,8 @@ def meta_payload(order: Order) -> dict:
     if fbc:
         user_data["fbc"] = fbc
 
+    tier = get_catalogue().tier(order.tier_code)
+    content_id = order.offer_code or tier.code
     event = {
         "event_name": "Purchase",
         "event_time": _unix_seconds(order.decided_at),
@@ -103,6 +98,9 @@ def meta_payload(order: Order) -> dict:
             "value": order.amount,
             "currency": "INR",
             "order_id": order.id,
+            "content_ids": [content_id],
+            "content_type": "product",
+            "content_name": tier.name,
         },
     }
     body: dict = {"data": [event]}
@@ -111,73 +109,21 @@ def meta_payload(order: Order) -> dict:
     return body
 
 
-def google_payload(order: Order) -> dict | None:
-    click: dict = {}
-    for key in ("gclid", "gbraid", "wbraid"):
-        value = getattr(order, key)
-        if value:
-            click[key] = value
-    if not click:
-        return None
-
-    destination: dict = {
-        "operatingAccount": {
-            "accountType": "GOOGLE_ADS",
-            "accountId": settings.google_ads_customer_id.replace("-", "").strip(),
-        },
-        "productDestinationId": settings.google_ads_conversion_action_id.strip(),
-    }
-    login = settings.google_ads_login_customer_id.replace("-", "").strip()
-    if login:
-        destination["loginAccount"] = {"accountType": "GOOGLE_ADS", "accountId": login}
-
-    identifiers = []
-    email = clean_email(order.email)
-    if email:
-        identifiers.append({"emailAddress": sha256_hex(email)})
-    phone = clean_phone(order.phone)
-    if phone:
-        identifiers.append({"phoneNumber": sha256_hex(phone)})
-
-    event: dict = {
-        "adIdentifiers": click,
-        "conversionValue": order.amount,
-        "currency": "INR",
-        "eventTimestamp": _iso_z(order.decided_at),
-        "transactionId": order.id,
-        "eventSource": "WEB",
-    }
-    if identifiers:
-        event["userData"] = {"userIdentifiers": identifiers}
-
-    return {
-        "destinations": [destination],
-        "encoding": "HEX",
-        "consent": {"adUserData": "CONSENT_GRANTED", "adPersonalization": "CONSENT_GRANTED"},
-        "events": [event],
-        "validateOnly": settings.google_datamanager_validate_only,
-    }
-
-
 def enqueue_conversions(db: Session, order: Order) -> None:
-    """Add one queued event per platform for an approved, consented order.
-
-    Called inside the approve transaction. No consent means no rows at all.
-    """
+    """Add one queued Meta Purchase for an approved, consented order."""
     if not order.consent:
         return
-    existing = set(
-        db.execute(
-            select(ConversionEvent.platform).where(ConversionEvent.order_id == order.id)
-        ).scalars().all()
-    )
-    for platform in ("meta", "google"):
-        if platform in existing:
-            continue
+    exists = db.execute(
+        select(ConversionEvent.id).where(
+            ConversionEvent.order_id == order.id,
+            ConversionEvent.platform == "meta",
+        )
+    ).scalar_one_or_none()
+    if exists is None:
         db.add(
             ConversionEvent(
                 order_id=order.id,
-                platform=platform,
+                platform="meta",
                 event_name="Purchase",
                 status="queued",
                 attempts=0,
@@ -204,41 +150,8 @@ def _http_post_json(url: str, payload: dict, headers: dict | None = None) -> tup
         raise ConversionSendError(f"Network error: {exc.reason}") from None
 
 
-def _google_access_token() -> str:
-    if settings.google_datamanager_access_token:
-        return settings.google_datamanager_access_token
-    form = urllib.parse.urlencode(
-        {
-            "client_id": settings.google_oauth_client_id,
-            "client_secret": settings.google_oauth_client_secret,
-            "refresh_token": settings.google_oauth_refresh_token,
-            "grant_type": "refresh_token",
-        }
-    ).encode("utf-8")
-    request = urllib.request.Request(
-        settings.google_oauth_token_url,
-        data=form,
-        method="POST",
-        headers={"Content-Type": "application/x-www-form-urlencoded"},
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            answer = json.loads(response.read().decode("utf-8"))
-        token = answer.get("access_token")
-        if not token:
-            raise ConversionAuthError("Google OAuth answer had no access_token.")
-        return str(token)
-    except urllib.error.HTTPError as exc:
-        body = exc.read().decode("utf-8", errors="replace")
-        raise ConversionAuthError(f"Google OAuth HTTP {exc.code}: {body[:600]}") from None
-    except urllib.error.URLError as exc:
-        raise ConversionAuthError(f"Google OAuth network error: {exc.reason}") from None
-
-
 def _truncate(text: str | None, limit: int = 2000) -> str | None:
-    if text is None:
-        return None
-    return text[:limit]
+    return None if text is None else text[:limit]
 
 
 def _record_failure(event: ConversionEvent, exc: Exception) -> None:
@@ -251,10 +164,16 @@ def _record_failure(event: ConversionEvent, exc: Exception) -> None:
 
 
 def dispatch_event(db: Session, event: ConversionEvent) -> bool:
-    """Try to send one queued/failed event. Returns True when it was sent."""
+    """Try to send one queued/failed Meta event. Returns True when sent."""
     if event.status == "sent":
         return True
     if event.attempts >= settings.conversion_max_attempts:
+        return False
+    if event.platform != "meta":
+        event.status = "skipped"
+        event.error = "Only Meta conversions are enabled."
+        event.updated_at = now_utc()
+        db.commit()
         return False
 
     order = db.get(Order, event.order_id)
@@ -272,58 +191,31 @@ def dispatch_event(db: Session, event: ConversionEvent) -> bool:
         return False
 
     now = now_utc()
+    if not settings.meta_capi_enabled:
+        event.response = "Sending disabled or Meta credentials missing."
+        event.updated_at = now
+        db.commit()
+        return False
+
     try:
-        if event.platform == "meta":
-            if not settings.meta_capi_enabled:
-                event.response = "Sending disabled or Meta credentials missing."
-                event.updated_at = now
-                db.commit()
-                return False
-            payload = meta_payload(order)
-            event.payload = _truncate(json.dumps(payload, separators=(",", ":")), 10000)
-            token = urllib.parse.quote(settings.meta_capi_token, safe="")
-            url = (
-                f"{settings.meta_graph_base.rstrip('/')}/{settings.meta_api_version}/"
-                f"{settings.meta_pixel_id}/events?access_token={token}"
-            )
-            status_code, body = _http_post_json(url, payload)
-            event.response = _truncate(f"HTTP {status_code}: {body}", 2000)
-            event.error = None
-        elif event.platform == "google":
-            if not settings.google_datamanager_enabled:
-                event.response = "Sending disabled or Google credentials missing."
-                event.updated_at = now
-                db.commit()
-                return False
-            payload = google_payload(order)
-            if payload is None:
-                event.status = "skipped"
-                event.error = "No Google click ID (gclid/gbraid/wbraid) on this order."
-                event.updated_at = now
-                db.commit()
-                return False
-            event.payload = _truncate(json.dumps(payload, separators=(",", ":")), 10000)
-            token = _google_access_token()
-            url = f"{settings.google_datamanager_base.rstrip('/')}/v1/events:ingest"
-            status_code, body = _http_post_json(
-                url, payload, headers={"Authorization": f"Bearer {token}"}
-            )
-            event.response = _truncate(f"HTTP {status_code}: {body}", 2000)
-            event.error = None
-        else:
-            event.status = "skipped"
-            event.error = "Unknown platform."
-            event.updated_at = now
-            db.commit()
-            return False
+        payload = meta_payload(order)
+        event.payload = _truncate(json.dumps(payload, separators=(",", ":")), 10000)
+        token = urllib.parse.quote(settings.meta_capi_token, safe="")
+        url = (
+            f"{settings.meta_graph_base.rstrip('/')}/{settings.meta_api_version}/"
+            f"{settings.meta_pixel_id}/events?access_token={token}"
+        )
+        status_code, body = _http_post_json(url, payload)
+        event.response = _truncate(f"HTTP {status_code}: {body}", 2000)
+        event.error = None
     except Exception as exc:  # noqa: BLE001 - failures are logged, not swallowed
-        if not isinstance(exc, (ConversionSendError, ConversionAuthError)):
+        if not isinstance(exc, ConversionSendError):
             logger.exception("Unexpected conversion error for %s", event.id)
         _record_failure(event, exc)
         db.commit()
         logger.warning(
-            "Conversion %s %s for order %s failed (attempt %s): %s",
-            event.platform, event.id, event.order_id, event.attempts, event.error,
+            "Meta conversion %s for order %s failed (attempt %s): %s",
+            event.id, event.order_id, event.attempts, event.error,
         )
         return False
 
@@ -333,12 +225,12 @@ def dispatch_event(db: Session, event: ConversionEvent) -> bool:
     event.sent_at = now
     event.updated_at = now
     db.commit()
-    logger.info("Conversion %s sent for order %s", event.platform, event.order_id)
+    logger.info("Meta conversion sent for order %s", event.order_id)
     return True
 
 
 def dispatch_order(order_id: str) -> None:
-    """Background task entry point: send every queued event of one order."""
+    """Background task entry point: send queued Meta event(s) of one order."""
     db = SessionLocal()
     try:
         events = list(
@@ -353,7 +245,7 @@ def dispatch_order(order_id: str) -> None:
 
 
 def dispatch_pending() -> int:
-    """Retry queued/failed events that still have attempts left."""
+    """Retry queued/failed Meta events that still have attempts left."""
     db = SessionLocal()
     attempted = 0
     try:
@@ -391,7 +283,7 @@ def event_row(event: ConversionEvent) -> dict:
 
 
 def alerts(db: Session) -> dict:
-    """Failed conversions and pending orders older than PENDING_ALERT_HOURS."""
+    """Failed Meta conversions and pending orders older than the alert window."""
     failed = list(
         db.execute(
             select(ConversionEvent)
@@ -399,13 +291,13 @@ def alerts(db: Session) -> dict:
             .order_by(ConversionEvent.updated_at.desc())
         ).scalars().all()
     )
-    retryable = int(
+    retryable = len(
         db.execute(
             select(ConversionEvent).where(
                 ConversionEvent.status.in_(("failed", "queued")),
                 ConversionEvent.attempts < settings.conversion_max_attempts,
             )
-        ).scalars().all().__len__()
+        ).scalars().all()
     )
     cutoff = now_utc() - timedelta(hours=settings.pending_alert_hours)
     stale = list(

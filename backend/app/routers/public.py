@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
@@ -38,6 +40,17 @@ router = APIRouter(prefix="/api", tags=["public"])
 def health() -> HealthOut:
     """Simple check that the server is up."""
     return HealthOut(ok=True)
+
+
+@router.get("/tracking-config.js", include_in_schema=False)
+def tracking_config_js() -> Response:
+    """Public Meta Pixel ID as a tiny script, so both sites share backend .env."""
+    body = f"window.__ARAMBH_META_PIXEL_ID__ = {json.dumps(settings.meta_pixel_id)};"
+    return Response(
+        content=body,
+        media_type="application/javascript",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @router.get("/event", response_model=EventOut)

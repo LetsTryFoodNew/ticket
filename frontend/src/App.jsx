@@ -1,6 +1,7 @@
-import { Suspense, lazy } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Suspense, lazy, useEffect } from 'react'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { getStaff } from './auth.js'
+import { trackPageView } from './tracking.js'
 import { Loading } from './components/Spinner.jsx'
 import EventPage from './pages/buyer/EventPage.jsx'
 import FindTicketPage from './pages/buyer/FindTicketPage.jsx'
@@ -29,6 +30,14 @@ function RequireStaff({ role, children }) {
 }
 
 export default function App() {
+  const location = useLocation()
+
+  // Client-side route changes do not reload the page, so send a Meta PageView
+  // for each new route once consent is granted.
+  useEffect(() => {
+    trackPageView()
+  }, [location.pathname, location.search])
+
   return (
     <Suspense fallback={<Loading />}>
     <Routes>

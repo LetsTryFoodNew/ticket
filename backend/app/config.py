@@ -78,25 +78,15 @@ class Settings(BaseSettings):
     whatsapp_template_lang: str = "en"
     whatsapp_country_code: str = "91"
 
-    # Conversion tracking (Meta Conversions API + Google Data Manager API).
-    # Sending is OFF until CONVERSION_SENDING_ENABLED=true and the platform
-    # credentials below are filled in. Nothing is sent without buyer consent.
+    # Meta conversion tracking (Pixel + Conversions API). Sending is OFF until
+    # CONVERSION_SENDING_ENABLED=true and the Meta credentials below are filled.
+    # Nothing is sent without buyer consent.
     conversion_sending_enabled: bool = False
     meta_pixel_id: str = ""
     meta_capi_token: str = ""
     meta_api_version: str = "v26.0"
     meta_graph_base: str = "https://graph.facebook.com"
     meta_test_event_code: str = ""
-    google_ads_customer_id: str = ""
-    google_ads_conversion_action_id: str = ""
-    google_ads_login_customer_id: str = ""
-    google_oauth_client_id: str = ""
-    google_oauth_client_secret: str = ""
-    google_oauth_refresh_token: str = ""
-    google_datamanager_access_token: str = ""
-    google_oauth_token_url: str = "https://oauth2.googleapis.com/token"
-    google_datamanager_base: str = "https://datamanager.googleapis.com"
-    google_datamanager_validate_only: bool = True
     conversion_max_attempts: int = 5
     conversion_retry_seconds: int = 300
     pending_alert_hours: int = 24
@@ -129,22 +119,6 @@ class Settings(BaseSettings):
             and self.meta_capi_token
         )
 
-    @property
-    def google_datamanager_enabled(self) -> bool:
-        has_auth = bool(
-            self.google_datamanager_access_token
-            or (
-                self.google_oauth_client_id
-                and self.google_oauth_client_secret
-                and self.google_oauth_refresh_token
-            )
-        )
-        return bool(
-            self.conversion_sending_enabled
-            and self.google_ads_customer_id
-            and self.google_ads_conversion_action_id
-            and has_auth
-        )
 
     def warn_about_placeholder_secrets(self) -> None:
         """Print a loud warning if the secrets are still the example values."""

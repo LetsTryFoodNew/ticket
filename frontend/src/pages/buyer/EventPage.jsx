@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../../api.js'
 import { saveLastOrder } from '../../auth.js'
@@ -6,7 +6,7 @@ import ErrorBox from '../../components/ErrorBox.jsx'
 import Layout from '../../components/Layout.jsx'
 import Spinner, { Loading } from '../../components/Spinner.jsx'
 import { longDate, posterTime, rupees } from '../../format.js'
-import { attributionForOrder, pushLead, setConsent } from '../../tracking.js'
+import { attributionForOrder, pushLead, setConsent, trackViewContent } from '../../tracking.js'
 
 const EMPTY_FORM = { name: '', email: '', phone: '', quantity: 1 }
 const PRIVACY_URL = 'https://arambh-group.com/#privacy'
@@ -63,6 +63,7 @@ export default function EventPage() {
   const [consent, setConsentState] = useState(false)
   // The detailed price breakdown starts collapsed; tapping To pay opens it.
   const [breakdownOpen, setBreakdownOpen] = useState(false)
+  const viewTracked = useRef(false)
 
   useEffect(() => {
     let alive = true
@@ -79,6 +80,20 @@ export default function EventPage() {
       alive = false
     }
   }, [])
+
+  // ViewContent fires once the event is loaded and consent has been granted.
+  useEffect(() => {
+    if (!event || !consent || viewTracked.current) return
+    viewTracked.current = true
+    trackViewContent({
+      content_name: event.name,
+      content_category: 'Concert',
+      content_type: 'product',
+      content_ids: (event.tiers || []).map((tier) => tier.code),
+      value: event.price,
+      currency: 'INR',
+    })
+  }, [event, consent])
 
   // The code is worth a different number of rupees on a different ticket, so
   // ask the server again every time the pick or the quantity changes. Only a
@@ -185,7 +200,19 @@ export default function EventPage() {
         consent,
         ...(consent ? attributionForOrder(true) : {}),
       })
-      if (consent) pushLead(order)
+      if (consent) {
+        pushLead(order, {
+          content_name:
+            (chosenOffer && chosenOffer.name) ||
+            (chosenTier && chosenTier.name) ||
+            event.name,
+          content_ids: [
+            (chosenOffer && chosenOffer.code) ||
+              (chosenTier && chosenTier.code) ||
+              'TICKET',
+          ],
+        })
+      }
       saveLastOrder({ orderId: order.order_id, phone: form.phone.trim() })
       navigate(`/pay/${order.order_id}`)
     } catch (err) {

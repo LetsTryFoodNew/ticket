@@ -1,10 +1,9 @@
-// Consent-gated GTM and first-party click capture for arambh-group.com.
+// Consent-gated direct Meta Pixel and first-party click capture for arambh-group.com.
 // The attribution cookie is shared with ticket.arambh-group.com.
 
 ;(function () {
   'use strict'
 
-  var GTM_ID = 'GTM-N9LQJN3C'
   var CLARITY_ID = 'ztvv6w6dlo'
   var CONSENT_COOKIE = 'arambh_consent'
   var ATTR_COOKIE = 'arambh_attribution'
@@ -12,6 +11,17 @@
     'gclid', 'gbraid', 'wbraid', 'fbclid',
     'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content',
   ]
+  var pixelInitialized = false
+  var pixelConfigLoaded = false
+  var pixelConfigLoading = false
+  var pixelConfigCallbacks = []
+  var pendingMetaEvents = []
+
+  function apiBase() {
+    var host = window.location.hostname
+    if (host === 'localhost' || host === '127.0.0.1') return 'http://localhost:8000'
+    return 'https://ticket.arambh-group.com'
+  }
 
   function domainSuffix() {
     return /(^|\.)arambh-group\.com$/i.test(window.location.hostname)
@@ -93,17 +103,6 @@
     })
   }
 
-  function loadGtm() {
-    if (window.__arambhGtmLoaded || !GTM_ID) return
-    window.__arambhGtmLoaded = true
-    window.dataLayer = window.dataLayer || []
-    window.dataLayer.push({ 'gtm.start': new Date().getTime(), event: 'gtm.js' })
-    var script = document.createElement('script')
-    script.async = true
-    script.src = 'https://www.googletagmanager.com/gtm.js?id=' + encodeURIComponent(GTM_ID)
-    document.head.appendChild(script)
-  }
-
   function loadClarity() {
     if (window.__arambhClarityLoaded || !CLARITY_ID) return
     window.__arambhClarityLoaded = true
@@ -117,17 +116,115 @@
     document.head.appendChild(script)
   }
 
+  function configuredPixelId() {
+    if (window.__ARAMBH_META_PIXEL_ID__ !== undefined) {
+      return String(window.__ARAMBH_META_PIXEL_ID__).trim()
+    }
+    var meta = document.querySelector('meta[name="meta-pixel-id"]')
+    return meta && meta.content ? meta.content.trim() : ''
+  }
+
+  function withPixelId(callback) {
+    var direct = configuredPixelId()
+    if (direct) {
+      callback(direct)
+      return
+    }
+    if (pixelConfigLoaded) {
+      callback('')
+      return
+    }
+    pixelConfigCallbacks.push(callback)
+    if (pixelConfigLoading) return
+    pixelConfigLoading = true
+    var script = document.createElement('script')
+    script.async = true
+    script.src = apiBase() + '/api/tracking-config.js'
+    var finish = function () {
+      pixelConfigLoading = false
+      pixelConfigLoaded = true
+      var id = configuredPixelId()
+      var callbacks = pixelConfigCallbacks
+      pixelConfigCallbacks = []
+      for (var i = 0; i < callbacks.length; i++) callbacks[i](id)
+    }
+    script.onload = finish
+    script.onerror = finish
+    document.head.appendChild(script)
+  }
+
+  function ensureFbq() {
+    if (typeof window.fbq === 'function') return window.fbq
+    var fbq = function () {
+      if (fbq.callMethod) fbq.callMethod.apply(fbq, arguments)
+      else fbq.queue.push(arguments)
+    }
+    if (!window._fbq) window._fbq = fbq
+    fbq.push = fbq
+    fbq.loaded = true
+    fbq.version = '2.0'
+    fbq.queue = []
+    window.fbq = fbq
+    var script = document.createElement('script')
+    script.async = true
+    script.src = 'https://connect.facebook.net/en_US/fbevents.js'
+    document.head.appendChild(script)
+    return fbq
+  }
+
+  function flushPendingMeta() {
+    var queued = pendingMetaEvents
+    pendingMetaEvents = []
+    var fbq = ensureFbq()
+    for (var i = 0; i < queued.length; i++) {
+      fbq('track', queued[i].eventName, queued[i].params || {}, queued[i].options || {})
+    }
+  }
+
+  function metaTrack(eventName, params, options) {
+    if (getConsent() !== 'granted') return
+    if (!pixelInitialized) {
+      pendingMetaEvents.push({ eventName: eventName, params: params, options: options })
+      initMetaPixel()
+      return
+    }
+    if (typeof window.fbq === 'function') {
+      window.fbq('track', eventName, params || {}, options || {})
+    }
+  }
+
+  function initMetaPixel() {
+    if (getConsent() !== 'granted') return
+    withPixelId(function (pixelId) {
+      if (!pixelId || getConsent() !== 'granted') return
+      var fbq = ensureFbq()
+      if (!pixelInitialized) {
+        fbq('consent', 'grant')
+        fbq('init', pixelId)
+        pixelInitialized = true
+      } else {
+        fbq('consent', 'grant')
+      }
+      metaTrack('PageView', {}, {})
+      flushPendingMeta()
+    })
+  }
+
   function applyConsent(granted) {
     setCookie(CONSENT_COOKIE, granted ? 'granted' : 'denied', 180 * 24 * 60 * 60)
     if (granted) {
       consentUpdate(true)
-      loadGtm()
       loadClarity()
       captureAttribution()
+      initMetaPixel()
     } else {
       consentUpdate(false)
       if (window.__arambhClarityLoaded && typeof window.clarity === 'function') {
         window.clarity('consent', false)
+      }
+      pendingMetaEvents = []
+      if (pixelInitialized && typeof window.fbq === 'function') {
+        window.fbq('consent', 'revoke')
       }
       setCookie(ATTR_COOKIE, '', 0)
     }
@@ -160,9 +257,9 @@
   var choice = getConsent()
   if (choice === 'granted') {
     consentUpdate(true)
-    loadGtm()
     loadClarity()
     captureAttribution()
+    initMetaPixel()
   } else {
     consentUpdate(false)
     if (choice !== 'denied') showBanner()
