@@ -8,20 +8,10 @@
       "name": "General Access",
       "price": 499,
       "mrp": 0,
-      "seats": 800,
+      "seats": 1000,
       "food_coupon": 0,
       "max_discount_percent": 5,
       "blurb": "Open-air ground access. Standing."
-    },
-    {
-      "code": "WOMEN",
-      "name": "Women General Access",
-      "price": 299,
-      "mrp": 0,
-      "seats": 200,
-      "food_coupon": 0,
-      "max_discount_percent": 5,
-      "blurb": "Women only. Open-air ground access. Standing."
     },
     {
       "code": "SILVER",
